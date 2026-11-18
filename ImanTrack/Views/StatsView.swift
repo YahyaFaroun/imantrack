@@ -155,22 +155,31 @@ struct StatsView: View {
         .padding(.bottom, 4)
     }
     
-    private func hasData(in period: DateInterval) -> Bool {
-        return allDailyRecords.contains { record in
-            record.date >= period.start && record.date < period.end
-        }
+    private func startOfCurrentWeekMonday(for date: Date, calendar: Calendar) -> Date {
+        let dayStart = calendar.startOfDay(for: date)
+        let weekday = calendar.component(.weekday, from: dayStart)
+        let daysFromMonday = (weekday + 5) % 7
+        return calendar.startOfDay(for: calendar.date(byAdding: .day, value: -daysFromMonday, to: dayStart) ?? dayStart)
     }
-    
-    private func firstTrackingMonth(in year: Int) -> Int? {
+
+    private func startOfCurrentMonth(for date: Date, calendar: Calendar) -> Date {
+        let dayStart = calendar.startOfDay(for: date)
+        var components = calendar.dateComponents([.year, .month], from: dayStart)
+        components.day = 1
+        return calendar.startOfDay(for: calendar.date(from: components) ?? dayStart)
+    }
+
+    private func hasData(in period: DateInterval) -> Bool {
         let calendar = Calendar.current
-        let recordsInYear = allDailyRecords.filter { calendar.component(.year, from: $0.date) == year }
-        guard let earliest = recordsInYear.min(by: { $0.date < $1.date }) else { return nil }
-        return calendar.component(.month, from: earliest.date)
+        return allDailyRecords.contains { record in
+            let recordDay = calendar.startOfDay(for: record.date)
+            return recordDay >= period.start && recordDay < period.end
+        }
     }
 
     private func computeTrend(for valueExtractor: @escaping (DailyRecord) -> Double) -> TrendInfo? {
         let calendar = Calendar.current
-        let now = solarManager.currentTrackingDate
+        let todayStart = calendar.startOfDay(for: solarManager.currentTrackingDate)
         
         var currentStart: Date
         var currentEnd: Date
@@ -179,29 +188,46 @@ struct StatsView: View {
         
         switch selectedPeriod {
         case .week:
-            var components = calendar.dateComponents([.yearForWeekOfYear, .weekOfYear], from: now)
-            components.weekday = 2
-            guard let monday = calendar.date(from: components),
-                  let nextMonday = calendar.date(byAdding: .day, value: 7, to: monday),
-                  let prevMonday = calendar.date(byAdding: .day, value: -7, to: monday) else { return nil }
-            currentStart = monday; currentEnd = nextMonday
-            previousStart = prevMonday; previousEnd = monday
+            let mondayStart = startOfCurrentWeekMonday(for: todayStart, calendar: calendar)
+            let elapsedDays = (calendar.dateComponents([.day], from: mondayStart, to: todayStart).day ?? 0) + 1
+            // Trend erst ab dem 3. Tag der Woche anzeigen
+            guard elapsedDays >= 3 else { return nil }
+            guard let curEnd = calendar.date(byAdding: .day, value: elapsedDays, to: mondayStart),
+                  let prevMonday = calendar.date(byAdding: .day, value: -7, to: mondayStart),
+                  let prevEnd = calendar.date(byAdding: .day, value: elapsedDays, to: prevMonday) else { return nil }
+            currentStart = mondayStart
+            currentEnd = curEnd
+            previousStart = calendar.startOfDay(for: prevMonday)
+            previousEnd = calendar.startOfDay(for: prevEnd)
             
         case .month:
-            var components = calendar.dateComponents([.year], from: now)
-            components.month = 1; components.day = 1
-            guard let firstOfYear = calendar.date(from: components),
-                  let nextYear = calendar.date(byAdding: .year, value: 1, to: firstOfYear),
-                  let prevYear = calendar.date(byAdding: .year, value: -1, to: firstOfYear) else { return nil }
-            currentStart = firstOfYear; currentEnd = nextYear
-            previousStart = prevYear; previousEnd = firstOfYear
+            let monthStart = startOfCurrentMonth(for: todayStart, calendar: calendar)
+            let elapsedDays = (calendar.dateComponents([.day], from: monthStart, to: todayStart).day ?? 0) + 1
+            // Trend erst ab dem 3. Tag des Monats anzeigen
+            guard elapsedDays >= 3 else { return nil }
+            guard let curEnd = calendar.date(byAdding: .day, value: elapsedDays, to: monthStart),
+                  let rawPrevMonthStart = calendar.date(byAdding: .month, value: -1, to: monthStart) else { return nil }
+            let prevMonthStart = calendar.startOfDay(for: rawPrevMonthStart)
+            let prevMonthMaxDays = calendar.range(of: .day, in: .month, for: prevMonthStart)?.count ?? 30
+            let prevCompareDays = min(elapsedDays, prevMonthMaxDays)
+            guard let prevEnd = calendar.date(byAdding: .day, value: prevCompareDays, to: prevMonthStart) else { return nil }
+            currentStart = monthStart
+            currentEnd = curEnd
+            previousStart = prevMonthStart
+            previousEnd = calendar.startOfDay(for: prevEnd)
         }
         
         let previousInterval = DateInterval(start: previousStart, end: previousEnd)
         guard hasData(in: previousInterval) else { return nil }
 
-        let currentRecords = allDailyRecords.filter { $0.date >= currentStart && $0.date < currentEnd }
-        let prevRecords = allDailyRecords.filter { $0.date >= previousStart && $0.date < previousEnd }
+        let currentRecords = allDailyRecords.filter {
+            let d = calendar.startOfDay(for: $0.date)
+            return d >= currentStart && d < currentEnd
+        }
+        let prevRecords = allDailyRecords.filter {
+            let d = calendar.startOfDay(for: $0.date)
+            return d >= previousStart && d < previousEnd
+        }
         
         let currentTotal = currentRecords.map(valueExtractor).reduce(0.0, +)
         let prevTotal = prevRecords.map(valueExtractor).reduce(0.0, +)
@@ -242,7 +268,7 @@ struct StatsView: View {
         let periodStr: String
         switch selectedPeriod {
         case .week: periodStr = L10n.tr("stats_prev_week", settings.language)
-        case .month: periodStr = L10n.tr("stats_prev_year", settings.language)
+        case .month: periodStr = L10n.tr("stats_prev_month", settings.language)
         }
         return AnyView(
             HStack(spacing: 4) {
@@ -257,44 +283,60 @@ struct StatsView: View {
     
     private func chartDataPoints(for valueExtractor: @escaping (DailyRecord) -> Double) -> [ChartDataPoint] {
         let calendar = Calendar.current
-        let now = solarManager.currentTrackingDate
+        let todayStart = calendar.startOfDay(for: solarManager.currentTrackingDate)
         
         switch selectedPeriod {
         case .week:
-            var components = calendar.dateComponents([.yearForWeekOfYear, .weekOfYear], from: now)
-            components.weekday = 2
-            guard let monday = calendar.date(from: components) else { return [] }
+            let monday = startOfCurrentWeekMonday(for: todayStart, calendar: calendar)
             let formatter = DateFormatter()
             formatter.locale = Locale(identifier: settings.language)
+            formatter.dateFormat = "E"
             
             var points: [ChartDataPoint] = []
             for i in 0..<7 {
                 guard let dayDate = calendar.date(byAdding: .day, value: i, to: monday) else { continue }
-                let record = allDailyRecords.first { calendar.isDate($0.date, inSameDayAs: dayDate) }
-                let value = record.map(valueExtractor) ?? 0.0
-                formatter.dateFormat = "E"
-                points.append(ChartDataPoint(label: formatter.string(from: dayDate), date: dayDate, value: value))
+                let dayStart = calendar.startOfDay(for: dayDate)
+                let value: Double
+                if dayStart <= todayStart {
+                    let record = allDailyRecords.first { calendar.isDate($0.date, inSameDayAs: dayStart) }
+                    value = record.map(valueExtractor) ?? 0.0
+                } else {
+                    value = 0.0
+                }
+                points.append(ChartDataPoint(label: formatter.string(from: dayStart), date: dayStart, value: value))
             }
             return points
             
         case .month:
-            let currentYear = calendar.component(.year, from: now)
-            let formatter = DateFormatter()
-            formatter.locale = Locale(identifier: settings.language)
-            let monthSymbols = formatter.shortMonthSymbols ?? ["Jan", "Feb", "Mär", "Apr", "Mai", "Jun", "Jul", "Aug", "Sep", "Okt", "Nov", "Dez"]
+            // Tage des aktuellen Monats nach Wochenblöcken gruppiert (1–7, 8–14, 15–21, 22–28, 29–Ende),
+            // damit auf dem Smartphone-Display keine 30 Einzelbalken und Beschriftungen kollidieren.
+            let monthStart = startOfCurrentMonth(for: todayStart, calendar: calendar)
+            let daysInMonth = calendar.range(of: .day, in: .month, for: monthStart)?.count ?? 30
+            let monthRecords = allDailyRecords.filter { record in
+                let recDay = calendar.startOfDay(for: record.date)
+                return recDay >= monthStart && recDay <= todayStart
+            }
             
-            let startMonth = firstTrackingMonth(in: currentYear) ?? 1
+            var weekRanges: [(Int, Int)] = [
+                (1, min(7, daysInMonth)),
+                (8, min(14, daysInMonth)),
+                (15, min(21, daysInMonth)),
+                (22, min(28, daysInMonth))
+            ]
+            if daysInMonth > 28 {
+                weekRanges.append((29, daysInMonth))
+            }
             
             var points: [ChartDataPoint] = []
-            for month in startMonth...12 {
-                let monthRecords = allDailyRecords.filter { record in
-                    calendar.component(.year, from: record.date) == currentYear && calendar.component(.month, from: record.date) == month
+            for (startDay, endDay) in weekRanges {
+                let bucketRecords = monthRecords.filter { record in
+                    let day = calendar.component(.day, from: calendar.startOfDay(for: record.date))
+                    return day >= startDay && day <= endDay
                 }
-                let totalValue = monthRecords.map(valueExtractor).reduce(0.0, +)
-                var components = DateComponents()
-                components.year = currentYear; components.month = month; components.day = 1
-                let monthDate = calendar.date(from: components)
-                points.append(ChartDataPoint(label: monthSymbols[month - 1], date: monthDate, value: totalValue))
+                let totalValue = bucketRecords.map(valueExtractor).reduce(0.0, +)
+                let label = startDay == endDay ? "\(startDay)." : "\(startDay).–\(endDay)."
+                let bucketDate = calendar.date(byAdding: .day, value: startDay - 1, to: monthStart)
+                points.append(ChartDataPoint(label: label, date: bucketDate, value: totalValue))
             }
             return points
         }
@@ -303,6 +345,7 @@ struct StatsView: View {
     private func recomputeData() {
         let calendar = Calendar.current
         let now = solarManager.currentTrackingDate
+        let todayStart = calendar.startOfDay(for: now)
         let lang = settings.language
 
         // 1. Period String
@@ -312,100 +355,79 @@ struct StatsView: View {
         switch selectedPeriod {
         case .week:
             formatter.dateFormat = "w"
-            let weekNum = formatter.string(from: now)
+            let weekNum = formatter.string(from: todayStart)
             periodStr = String(format: L10n.tr("calendar_week", lang), weekNum)
         case .month:
-            formatter.dateFormat = "yyyy"
-            periodStr = formatter.string(from: now)
+            formatter.dateFormat = "LLLL yyyy"
+            periodStr = formatter.string(from: todayStart)
         }
 
         // 2. Days since start
         let daysSince: Int
         if let firstRecord = allDailyRecords.min(by: { $0.date < $1.date }) {
-            let components = calendar.dateComponents([.day], from: calendar.startOfDay(for: firstRecord.date), to: calendar.startOfDay(for: now))
+            let components = calendar.dateComponents([.day], from: calendar.startOfDay(for: firstRecord.date), to: todayStart)
             daysSince = max(1, (components.day ?? 0) + 1)
         } else {
             daysSince = 1
         }
 
-        // 3. Filtered records for current period
-        let currentRecords: [DailyRecord]
+        // 3. Zeitraum-Grenzen & vergangene Tage (Zähler & Nenner über exakt denselben Zeitraum: Start bis heute)
+        let periodStart: Date
+        let totalDays: Int
         switch selectedPeriod {
         case .week:
-            var components = calendar.dateComponents([.yearForWeekOfYear, .weekOfYear], from: now)
-            components.weekday = 2
-            if let monday = calendar.date(from: components) {
-                currentRecords = allDailyRecords.filter { record in
-                    if let diff = calendar.dateComponents([.day], from: monday, to: record.date).day {
-                        return diff >= 0 && diff < 7
-                    }
-                    return false
-                }
-            } else {
-                currentRecords = []
-            }
+            let mondayStart = startOfCurrentWeekMonday(for: todayStart, calendar: calendar)
+            periodStart = mondayStart
+            let diff = calendar.dateComponents([.day], from: mondayStart, to: todayStart).day ?? 0
+            totalDays = min(7, max(1, diff + 1))
         case .month:
-            let currentYear = calendar.component(.year, from: now)
-            currentRecords = allDailyRecords.filter { record in
-                calendar.component(.year, from: record.date) == currentYear
-            }
+            let monthStart = startOfCurrentMonth(for: todayStart, calendar: calendar)
+            periodStart = monthStart
+            let daysInMonth = calendar.range(of: .day, in: .month, for: monthStart)?.count ?? 30
+            let diff = calendar.dateComponents([.day], from: monthStart, to: todayStart).day ?? 0
+            totalDays = min(daysInMonth, max(1, diff + 1))
         }
 
-        // 4. Days goal reached
-        let daysGoal = currentRecords.filter { $0.quranPagesRead >= settings.quranDailyGoal }.count
+        let currentRecords = allDailyRecords.filter { record in
+            let recordDay = calendar.startOfDay(for: record.date)
+            return recordDay >= periodStart && recordDay <= todayStart
+        }
+
+        // Vergangene Freitage im selben Zeitraum (periodStart bis todayStart)
+        var elapsedFridays = 0
+        for i in 0..<totalDays {
+            if let d = calendar.date(byAdding: .day, value: i, to: periodStart),
+               calendar.component(.weekday, from: d) == 6 {
+                elapsedFridays += 1
+            }
+        }
+        let totalFridays = max(1, elapsedFridays)
+
+        // 4. Days goal reached (abgesichert mit min(count, totalDays))
+        let daysGoal = min(currentRecords.filter { $0.quranPagesRead >= settings.quranDailyGoal }.count, totalDays)
 
         // 5. Quran Goal Value & Points & Trend
         let quranGoalVal: Double
         switch selectedPeriod {
         case .week: quranGoalVal = Double(max(1, settings.quranDailyGoal))
-        case .month: quranGoalVal = Double(max(1, settings.quranDailyGoal * 30))
+        case .month: quranGoalVal = Double(max(1, settings.quranDailyGoal * 7))
         }
 
         let qPoints = chartDataPoints(for: { Double($0.quranPagesRead) })
-        let qNoData = qPoints.allSatisfy { $0.value == 0 }
+        let qNoData = currentRecords.isEmpty || qPoints.allSatisfy { $0.value == 0 }
         let qTrend = computeTrend(for: { Double($0.quranPagesRead) })
         let khatm = UserDefaults.standard.integer(forKey: "quranKhatmCount")
 
-        // 6. Adhkar
-        let mCount = currentRecords.filter { $0.morgenAdhkarDone }.count
-        let eCount = currentRecords.filter { $0.abendAdhkarDone }.count
-        let sCount = currentRecords.filter { $0.schlafAdhkarDone }.count
-        let frCount = currentRecords.filter { record in
-            calendar.component(.weekday, from: record.date) == 6 && record.surahAlKahfDone
-        }.count
-        let fCount = currentRecords.filter { $0.fajrPrayerStatus == "onTime" || $0.fajrPrayerStatus == "late" || $0.isFajrPrayed }.count
+        // 6. Adhkar (jeder Zähler mit min(count, totalDays) bzw. min(count, elapsedFridays) abgesichert)
+        let mCount = min(currentRecords.filter { $0.morgenAdhkarDone }.count, totalDays)
+        let eCount = min(currentRecords.filter { $0.abendAdhkarDone }.count, totalDays)
+        let sCount = min(currentRecords.filter { $0.schlafAdhkarDone }.count, totalDays)
+        let frCount = min(currentRecords.filter { record in
+            calendar.component(.weekday, from: calendar.startOfDay(for: record.date)) == 6 && record.surahAlKahfDone
+        }.count, elapsedFridays)
+        let fCount = min(currentRecords.filter { $0.fajrPrayerStatus == "onTime" || $0.fajrPrayerStatus == "late" || $0.isFajrPrayed }.count, totalDays)
 
-        let totalDays: Int
-        switch selectedPeriod {
-        case .week: totalDays = 7
-        case .month: totalDays = calendar.range(of: .day, in: .month, for: now)?.count ?? 30
-        }
-
-        var fridaysStart = now
-        var fridaysCountTotal = 0
-        switch selectedPeriod {
-        case .week:
-            var components = calendar.dateComponents([.yearForWeekOfYear, .weekOfYear], from: now)
-            components.weekday = 2
-            if let monday = calendar.date(from: components) { fridaysStart = monday; fridaysCountTotal = 7 }
-        case .month:
-            var components = calendar.dateComponents([.year], from: now)
-            components.month = 1; components.day = 1
-            if let firstOfYear = calendar.date(from: components) {
-                fridaysStart = firstOfYear
-                let isLeapYear = (components.year! % 4 == 0 && components.year! % 100 != 0) || (components.year! % 400 == 0)
-                fridaysCountTotal = isLeapYear ? 366 : 365
-            }
-        }
-        var fridays = 0
-        for i in 0..<fridaysCountTotal {
-            if let d = calendar.date(byAdding: .day, value: i, to: fridaysStart), calendar.component(.weekday, from: d) == 6 {
-                fridays += 1
-            }
-        }
-        let totalFridays = max(1, fridays)
-
-        // 7. Tasbih
+        // 7. Tasbih (Ziele ebenfalls exakt über die bisher vergangenen Tage totalDays / elapsedFridays)
         let tTrend = computeTrend(for: { record in
             TasbihCategory.allCases.map { $0.getValue(from: record) }.reduce(0, +)
         })
@@ -415,14 +437,11 @@ struct StatsView: View {
             let totalCount = currentRecords.map { type.getValue(from: $0) }.reduce(0, +)
             let periodGoal: Double
             if type == .salawat && settings.salawatFridayGoalEnabled {
-                let normalDays = max(0, totalDays - totalFridays)
-                periodGoal = Double(normalDays * settings.salawatGoal + totalFridays * settings.salawatFridayGoal)
+                let normalDays = max(0, totalDays - elapsedFridays)
+                periodGoal = Double(normalDays * settings.salawatGoal + elapsedFridays * settings.salawatFridayGoal)
             } else {
                 let dailyGoal = Double(max(1, type.getGoal(from: settings)))
-                switch selectedPeriod {
-                case .week: periodGoal = dailyGoal * 7
-                case .month: periodGoal = dailyGoal * Double(totalDays)
-                }
+                periodGoal = dailyGoal * Double(totalDays)
             }
             let safeGoal = max(1, periodGoal)
             let progress = min(totalCount / safeGoal, 1.0)
@@ -736,7 +755,8 @@ struct StatsView: View {
     
     private func adhkarStatRing(title: String, count: Int, total: Int) -> some View {
         let safeTotal = max(1, total)
-        let progress = min(Double(count) / Double(safeTotal), 1.0)
+        let safeCount = min(max(0, count), safeTotal)
+        let progress = min(Double(safeCount) / Double(safeTotal), 1.0)
         let pColor = progressColor(percentage: progress)
         
         return VStack(spacing: 8) {
@@ -752,7 +772,7 @@ struct StatsView: View {
                     .rotationEffect(.degrees(-90))
                     .animation(.easeOut, value: progress)
                 
-                Text("\(count)/\(safeTotal)")
+                Text("\(safeCount)/\(safeTotal)")
                     .font(.system(size: 16, weight: .bold))
                     .foregroundColor(.primary)
             }
