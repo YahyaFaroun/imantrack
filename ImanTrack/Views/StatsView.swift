@@ -95,10 +95,8 @@ struct TasbihRowData: Identifiable {
     let pColor: Color
 }
 
-struct ComputedStats {
-    var periodString: String = ""
-    var daysSinceStart: Int = 1
-    var daysGoalReached: Int = 0
+struct ComputedPeriodStats {
+    var cardPeriodLabel: String? = nil
     
     // Koran
     var quranPoints: [ChartDataPoint] = []
@@ -121,6 +119,18 @@ struct ComputedStats {
     var tasbihRows: [TasbihRowData] = []
 }
 
+struct ComputedStats {
+    var periodString: String = ""
+    var daysSinceStart: Int = 1
+    var daysGoalReached: Int = 0
+    var periods: [ComputedPeriodStats] = [ComputedPeriodStats(), ComputedPeriodStats(), ComputedPeriodStats()]
+    
+    func period(at offset: Int) -> ComputedPeriodStats {
+        let clamped = min(max(0, offset), periods.count - 1)
+        return periods.isEmpty ? ComputedPeriodStats() : periods[clamped]
+    }
+}
+
 struct StatsView: View {
     @Binding var selectedTab: Int
     @Query(sort: \DailyRecord.date, order: .forward) private var allDailyRecords: [DailyRecord]
@@ -132,6 +142,16 @@ struct StatsView: View {
     @State private var computedData = ComputedStats()
     @State private var isDirty: Bool = true
     @State private var hasComputedOnce: Bool = false
+    
+    // Unabhängiger Blätter-Zustand pro Karte (0 = aktuell, 1 = vorletzter Zeitraum, 2 = 2 Zeiträume zurück)
+    private let maxPeriodOffset: Int = 2
+    @State private var quranOffset: Int = 0
+    @State private var adhkarOffset: Int = 0
+    @State private var tasbihOffset: Int = 0
+    
+    @State private var quranDragX: CGFloat = 0
+    @State private var adhkarDragX: CGFloat = 0
+    @State private var tasbihDragX: CGFloat = 0
     
     init(selectedTab: Binding<Int> = .constant(4)) {
         self._selectedTab = selectedTab
@@ -177,7 +197,7 @@ struct StatsView: View {
         }
     }
 
-    private func computeTrend(for valueExtractor: @escaping (DailyRecord) -> Double) -> TrendInfo? {
+    private func computeTrend(offset: Int = 0, for valueExtractor: @escaping (DailyRecord) -> Double) -> TrendInfo? {
         let calendar = Calendar.current
         let todayStart = calendar.startOfDay(for: solarManager.currentTrackingDate)
         
@@ -188,33 +208,57 @@ struct StatsView: View {
         
         switch selectedPeriod {
         case .week:
-            let mondayStart = startOfCurrentWeekMonday(for: todayStart, calendar: calendar)
-            let elapsedDays = (calendar.dateComponents([.day], from: mondayStart, to: todayStart).day ?? 0) + 1
-            // Trend erst ab dem 3. Tag der Woche anzeigen
-            guard elapsedDays >= 3 else { return nil }
-            guard let curEnd = calendar.date(byAdding: .day, value: elapsedDays, to: mondayStart),
+            let baseMonday = startOfCurrentWeekMonday(for: todayStart, calendar: calendar)
+            guard let targetMondayRaw = calendar.date(byAdding: .day, value: -7 * offset, to: baseMonday) else { return nil }
+            let mondayStart = calendar.startOfDay(for: targetMondayRaw)
+            
+            let compareDays: Int
+            if offset == 0 {
+                let elapsedDays = (calendar.dateComponents([.day], from: mondayStart, to: todayStart).day ?? 0) + 1
+                // Trend im laufenden Zeitraum erst ab dem 3. Tag der Woche anzeigen
+                guard elapsedDays >= 3 else { return nil }
+                compareDays = elapsedDays
+            } else {
+                // Vergangene, abgeschlossene Woche vollständig (7 Tage) mit der Woche davor vergleichen
+                compareDays = 7
+            }
+            guard let curEnd = calendar.date(byAdding: .day, value: compareDays, to: mondayStart),
                   let prevMonday = calendar.date(byAdding: .day, value: -7, to: mondayStart),
-                  let prevEnd = calendar.date(byAdding: .day, value: elapsedDays, to: prevMonday) else { return nil }
+                  let prevEnd = calendar.date(byAdding: .day, value: compareDays, to: prevMonday) else { return nil }
             currentStart = mondayStart
-            currentEnd = curEnd
+            currentEnd = calendar.startOfDay(for: curEnd)
             previousStart = calendar.startOfDay(for: prevMonday)
             previousEnd = calendar.startOfDay(for: prevEnd)
             
         case .month:
-            let monthStart = startOfCurrentMonth(for: todayStart, calendar: calendar)
-            let elapsedDays = (calendar.dateComponents([.day], from: monthStart, to: todayStart).day ?? 0) + 1
-            // Trend erst ab dem 3. Tag des Monats anzeigen
-            guard elapsedDays >= 3 else { return nil }
-            guard let curEnd = calendar.date(byAdding: .day, value: elapsedDays, to: monthStart),
-                  let rawPrevMonthStart = calendar.date(byAdding: .month, value: -1, to: monthStart) else { return nil }
+            let baseMonth = startOfCurrentMonth(for: todayStart, calendar: calendar)
+            guard let targetMonthRaw = calendar.date(byAdding: .month, value: -offset, to: baseMonth) else { return nil }
+            let monthStart = calendar.startOfDay(for: targetMonthRaw)
+            guard let rawPrevMonthStart = calendar.date(byAdding: .month, value: -1, to: monthStart) else { return nil }
             let prevMonthStart = calendar.startOfDay(for: rawPrevMonthStart)
             let prevMonthMaxDays = calendar.range(of: .day, in: .month, for: prevMonthStart)?.count ?? 30
-            let prevCompareDays = min(elapsedDays, prevMonthMaxDays)
-            guard let prevEnd = calendar.date(byAdding: .day, value: prevCompareDays, to: prevMonthStart) else { return nil }
-            currentStart = monthStart
-            currentEnd = curEnd
-            previousStart = prevMonthStart
-            previousEnd = calendar.startOfDay(for: prevEnd)
+            
+            if offset == 0 {
+                let elapsedDays = (calendar.dateComponents([.day], from: monthStart, to: todayStart).day ?? 0) + 1
+                // Trend im laufenden Zeitraum erst ab dem 3. Tag des Monats anzeigen
+                guard elapsedDays >= 3 else { return nil }
+                let prevCompareDays = min(elapsedDays, prevMonthMaxDays)
+                guard let curEnd = calendar.date(byAdding: .day, value: elapsedDays, to: monthStart),
+                      let prevEnd = calendar.date(byAdding: .day, value: prevCompareDays, to: prevMonthStart) else { return nil }
+                currentStart = monthStart
+                currentEnd = calendar.startOfDay(for: curEnd)
+                previousStart = prevMonthStart
+                previousEnd = calendar.startOfDay(for: prevEnd)
+            } else {
+                // Vergangener, abgeschlossener Monat vollständig mit dem vollen Monat davor vergleichen
+                let curMonthDays = calendar.range(of: .day, in: .month, for: monthStart)?.count ?? 30
+                guard let curEnd = calendar.date(byAdding: .day, value: curMonthDays, to: monthStart),
+                      let prevEnd = calendar.date(byAdding: .day, value: prevMonthMaxDays, to: prevMonthStart) else { return nil }
+                currentStart = monthStart
+                currentEnd = calendar.startOfDay(for: curEnd)
+                previousStart = prevMonthStart
+                previousEnd = calendar.startOfDay(for: prevEnd)
+            }
         }
         
         let previousInterval = DateInterval(start: previousStart, end: previousEnd)
@@ -281,13 +325,14 @@ struct StatsView: View {
         )
     }
     
-    private func chartDataPoints(for valueExtractor: @escaping (DailyRecord) -> Double) -> [ChartDataPoint] {
+    private func chartDataPoints(offset: Int = 0, for valueExtractor: @escaping (DailyRecord) -> Double) -> [ChartDataPoint] {
         let calendar = Calendar.current
         let todayStart = calendar.startOfDay(for: solarManager.currentTrackingDate)
         
         switch selectedPeriod {
         case .week:
-            let monday = startOfCurrentWeekMonday(for: todayStart, calendar: calendar)
+            let baseMonday = startOfCurrentWeekMonday(for: todayStart, calendar: calendar)
+            let monday = calendar.startOfDay(for: calendar.date(byAdding: .day, value: -7 * offset, to: baseMonday) ?? baseMonday)
             let formatter = DateFormatter()
             formatter.locale = Locale(identifier: settings.language)
             formatter.dateFormat = "E"
@@ -297,7 +342,7 @@ struct StatsView: View {
                 guard let dayDate = calendar.date(byAdding: .day, value: i, to: monday) else { continue }
                 let dayStart = calendar.startOfDay(for: dayDate)
                 let value: Double
-                if dayStart <= todayStart {
+                if offset > 0 || dayStart <= todayStart {
                     let record = allDailyRecords.first { calendar.isDate($0.date, inSameDayAs: dayStart) }
                     value = record.map(valueExtractor) ?? 0.0
                 } else {
@@ -308,13 +353,20 @@ struct StatsView: View {
             return points
             
         case .month:
-            // Tage des aktuellen Monats nach Wochenblöcken gruppiert (1–7, 8–14, 15–21, 22–28, 29–Ende),
+            // Tage des gewählten Monats nach Wochenblöcken gruppiert (1–7, 8–14, 15–21, 22–28, 29–Ende),
             // damit auf dem Smartphone-Display keine 30 Einzelbalken und Beschriftungen kollidieren.
-            let monthStart = startOfCurrentMonth(for: todayStart, calendar: calendar)
+            let baseMonth = startOfCurrentMonth(for: todayStart, calendar: calendar)
+            let monthStart = calendar.startOfDay(for: calendar.date(byAdding: .month, value: -offset, to: baseMonth) ?? baseMonth)
             let daysInMonth = calendar.range(of: .day, in: .month, for: monthStart)?.count ?? 30
+            let monthEndInclusive: Date
+            if offset == 0 {
+                monthEndInclusive = todayStart
+            } else {
+                monthEndInclusive = calendar.startOfDay(for: calendar.date(byAdding: .day, value: daysInMonth - 1, to: monthStart) ?? monthStart)
+            }
             let monthRecords = allDailyRecords.filter { record in
                 let recDay = calendar.startOfDay(for: record.date)
-                return recDay >= monthStart && recDay <= todayStart
+                return recDay >= monthStart && recDay <= monthEndInclusive
             }
             
             var weekRanges: [(Int, Int)] = [
@@ -342,13 +394,132 @@ struct StatsView: View {
         }
     }
     
+    private func computePeriodStats(offset: Int, todayStart: Date, calendar: Calendar, lang: String) -> ComputedPeriodStats {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: lang)
+        
+        let periodStart: Date
+        let periodEndInclusive: Date
+        let totalDays: Int
+        let cardLabel: String?
+        
+        switch selectedPeriod {
+        case .week:
+            let baseMonday = startOfCurrentWeekMonday(for: todayStart, calendar: calendar)
+            let mondayStart = calendar.startOfDay(for: calendar.date(byAdding: .day, value: -7 * offset, to: baseMonday) ?? baseMonday)
+            periodStart = mondayStart
+            if offset == 0 {
+                let diff = calendar.dateComponents([.day], from: mondayStart, to: todayStart).day ?? 0
+                totalDays = min(7, max(1, diff + 1))
+                periodEndInclusive = todayStart
+                cardLabel = nil
+            } else {
+                totalDays = 7
+                periodEndInclusive = calendar.startOfDay(for: calendar.date(byAdding: .day, value: 6, to: mondayStart) ?? mondayStart)
+                formatter.dateFormat = "w"
+                let weekNum = formatter.string(from: mondayStart)
+                cardLabel = String(format: L10n.tr("calendar_week_short", lang), weekNum)
+            }
+            
+        case .month:
+            let baseMonth = startOfCurrentMonth(for: todayStart, calendar: calendar)
+            let monthStart = calendar.startOfDay(for: calendar.date(byAdding: .month, value: -offset, to: baseMonth) ?? baseMonth)
+            periodStart = monthStart
+            let daysInMonth = calendar.range(of: .day, in: .month, for: monthStart)?.count ?? 30
+            if offset == 0 {
+                let diff = calendar.dateComponents([.day], from: monthStart, to: todayStart).day ?? 0
+                totalDays = min(daysInMonth, max(1, diff + 1))
+                periodEndInclusive = todayStart
+                cardLabel = nil
+            } else {
+                totalDays = daysInMonth
+                periodEndInclusive = calendar.startOfDay(for: calendar.date(byAdding: .day, value: daysInMonth - 1, to: monthStart) ?? monthStart)
+                formatter.dateFormat = "LLLL yyyy"
+                cardLabel = formatter.string(from: monthStart)
+            }
+        }
+        
+        let periodRecords = allDailyRecords.filter { record in
+            let recordDay = calendar.startOfDay(for: record.date)
+            return recordDay >= periodStart && recordDay <= periodEndInclusive
+        }
+        
+        var elapsedFridays = 0
+        for i in 0..<totalDays {
+            if let d = calendar.date(byAdding: .day, value: i, to: periodStart),
+               calendar.component(.weekday, from: d) == 6 {
+                elapsedFridays += 1
+            }
+        }
+        let totalFridays = max(1, elapsedFridays)
+        
+        let quranGoalVal: Double
+        switch selectedPeriod {
+        case .week: quranGoalVal = Double(max(1, settings.quranDailyGoal))
+        case .month: quranGoalVal = Double(max(1, settings.quranDailyGoal * 7))
+        }
+        
+        let qPoints = chartDataPoints(offset: offset, for: { Double($0.quranPagesRead) })
+        let qNoData = periodRecords.isEmpty || qPoints.allSatisfy { $0.value == 0 }
+        let qTrend = computeTrend(offset: offset, for: { Double($0.quranPagesRead) })
+        let khatm = UserDefaults.standard.integer(forKey: "quranKhatmCount")
+        
+        let mCount = min(periodRecords.filter { $0.morgenAdhkarDone }.count, totalDays)
+        let eCount = min(periodRecords.filter { $0.abendAdhkarDone }.count, totalDays)
+        let sCount = min(periodRecords.filter { $0.schlafAdhkarDone }.count, totalDays)
+        let frCount = min(periodRecords.filter { record in
+            calendar.component(.weekday, from: calendar.startOfDay(for: record.date)) == 6 && record.surahAlKahfDone
+        }.count, elapsedFridays)
+        let fCount = min(periodRecords.filter { $0.fajrPrayerStatus == "onTime" || $0.fajrPrayerStatus == "late" || $0.isFajrPrayed }.count, totalDays)
+        
+        let tTrend = computeTrend(offset: offset, for: { record in
+            TasbihCategory.allCases.map { $0.getValue(from: record) }.reduce(0, +)
+        })
+        
+        var tRows: [TasbihRowData] = []
+        for type in TasbihCategory.allCases {
+            let totalCount = periodRecords.map { type.getValue(from: $0) }.reduce(0, +)
+            let periodGoal: Double
+            if type == .salawat && settings.salawatFridayGoalEnabled {
+                let normalDays = max(0, totalDays - elapsedFridays)
+                periodGoal = Double(normalDays * settings.salawatGoal + elapsedFridays * settings.salawatFridayGoal)
+            } else {
+                let dailyGoal = Double(max(1, type.getGoal(from: settings)))
+                periodGoal = dailyGoal * Double(totalDays)
+            }
+            let safeGoal = max(1, periodGoal)
+            let progress = min(totalCount / safeGoal, 1.0)
+            let percentage = Int(round(progress * 100))
+            let pColor = progressColor(percentage: progress)
+            tRows.append(TasbihRowData(type: type, totalCount: totalCount, safeGoal: safeGoal, progress: progress, percentage: percentage, pColor: pColor))
+        }
+        
+        return ComputedPeriodStats(
+            cardPeriodLabel: cardLabel,
+            quranPoints: qPoints,
+            quranHasNoData: qNoData,
+            quranTrend: qTrend,
+            currentQuranGoalValue: quranGoalVal,
+            khatmCount: khatm,
+            morningCount: mCount,
+            eveningCount: eCount,
+            sleepCount: sCount,
+            fridaysCount: frCount,
+            fajrCount: fCount,
+            totalDaysInPeriod: totalDays,
+            totalFridaysInPeriod: totalFridays,
+            tasbihTrend: tTrend,
+            tasbihRows: tRows
+        )
+    }
+
     private func recomputeData() {
         let calendar = Calendar.current
         let now = solarManager.currentTrackingDate
         let todayStart = calendar.startOfDay(for: now)
         let lang = settings.language
 
-        // 1. Period String
+        // 1. Period String (Seiten-Header oben)
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: lang)
         let periodStr: String
@@ -371,103 +542,39 @@ struct StatsView: View {
             daysSince = 1
         }
 
-        // 3. Zeitraum-Grenzen & vergangene Tage (Zähler & Nenner über exakt denselben Zeitraum: Start bis heute)
-        let periodStart: Date
-        let totalDays: Int
+        // 3. Aktueller Zeitraum für "An X Tagen Ziele erreicht" im Seiten-Header
+        let currentPeriodStart: Date
+        let currentTotalDays: Int
         switch selectedPeriod {
         case .week:
             let mondayStart = startOfCurrentWeekMonday(for: todayStart, calendar: calendar)
-            periodStart = mondayStart
+            currentPeriodStart = mondayStart
             let diff = calendar.dateComponents([.day], from: mondayStart, to: todayStart).day ?? 0
-            totalDays = min(7, max(1, diff + 1))
+            currentTotalDays = min(7, max(1, diff + 1))
         case .month:
             let monthStart = startOfCurrentMonth(for: todayStart, calendar: calendar)
-            periodStart = monthStart
+            currentPeriodStart = monthStart
             let daysInMonth = calendar.range(of: .day, in: .month, for: monthStart)?.count ?? 30
             let diff = calendar.dateComponents([.day], from: monthStart, to: todayStart).day ?? 0
-            totalDays = min(daysInMonth, max(1, diff + 1))
+            currentTotalDays = min(daysInMonth, max(1, diff + 1))
         }
 
         let currentRecords = allDailyRecords.filter { record in
             let recordDay = calendar.startOfDay(for: record.date)
-            return recordDay >= periodStart && recordDay <= todayStart
+            return recordDay >= currentPeriodStart && recordDay <= todayStart
         }
+        let daysGoal = min(currentRecords.filter { $0.quranPagesRead >= settings.quranDailyGoal }.count, currentTotalDays)
 
-        // Vergangene Freitage im selben Zeitraum (periodStart bis todayStart)
-        var elapsedFridays = 0
-        for i in 0..<totalDays {
-            if let d = calendar.date(byAdding: .day, value: i, to: periodStart),
-               calendar.component(.weekday, from: d) == 6 {
-                elapsedFridays += 1
-            }
-        }
-        let totalFridays = max(1, elapsedFridays)
-
-        // 4. Days goal reached (abgesichert mit min(count, totalDays))
-        let daysGoal = min(currentRecords.filter { $0.quranPagesRead >= settings.quranDailyGoal }.count, totalDays)
-
-        // 5. Quran Goal Value & Points & Trend
-        let quranGoalVal: Double
-        switch selectedPeriod {
-        case .week: quranGoalVal = Double(max(1, settings.quranDailyGoal))
-        case .month: quranGoalVal = Double(max(1, settings.quranDailyGoal * 7))
-        }
-
-        let qPoints = chartDataPoints(for: { Double($0.quranPagesRead) })
-        let qNoData = currentRecords.isEmpty || qPoints.allSatisfy { $0.value == 0 }
-        let qTrend = computeTrend(for: { Double($0.quranPagesRead) })
-        let khatm = UserDefaults.standard.integer(forKey: "quranKhatmCount")
-
-        // 6. Adhkar (jeder Zähler mit min(count, totalDays) bzw. min(count, elapsedFridays) abgesichert)
-        let mCount = min(currentRecords.filter { $0.morgenAdhkarDone }.count, totalDays)
-        let eCount = min(currentRecords.filter { $0.abendAdhkarDone }.count, totalDays)
-        let sCount = min(currentRecords.filter { $0.schlafAdhkarDone }.count, totalDays)
-        let frCount = min(currentRecords.filter { record in
-            calendar.component(.weekday, from: calendar.startOfDay(for: record.date)) == 6 && record.surahAlKahfDone
-        }.count, elapsedFridays)
-        let fCount = min(currentRecords.filter { $0.fajrPrayerStatus == "onTime" || $0.fajrPrayerStatus == "late" || $0.isFajrPrayed }.count, totalDays)
-
-        // 7. Tasbih (Ziele ebenfalls exakt über die bisher vergangenen Tage totalDays / elapsedFridays)
-        let tTrend = computeTrend(for: { record in
-            TasbihCategory.allCases.map { $0.getValue(from: record) }.reduce(0, +)
-        })
-
-        var tRows: [TasbihRowData] = []
-        for type in TasbihCategory.allCases {
-            let totalCount = currentRecords.map { type.getValue(from: $0) }.reduce(0, +)
-            let periodGoal: Double
-            if type == .salawat && settings.salawatFridayGoalEnabled {
-                let normalDays = max(0, totalDays - elapsedFridays)
-                periodGoal = Double(normalDays * settings.salawatGoal + elapsedFridays * settings.salawatFridayGoal)
-            } else {
-                let dailyGoal = Double(max(1, type.getGoal(from: settings)))
-                periodGoal = dailyGoal * Double(totalDays)
-            }
-            let safeGoal = max(1, periodGoal)
-            let progress = min(totalCount / safeGoal, 1.0)
-            let percentage = Int(round(progress * 100))
-            let pColor = progressColor(percentage: progress)
-            tRows.append(TasbihRowData(type: type, totalCount: totalCount, safeGoal: safeGoal, progress: progress, percentage: percentage, pColor: pColor))
+        // 4. Alle 3 blätterbaren Zeiträume (offset 0, 1, 2) vorab berechnen
+        let allPeriodStats = (0...maxPeriodOffset).map { offset in
+            computePeriodStats(offset: offset, todayStart: todayStart, calendar: calendar, lang: lang)
         }
 
         self.computedData = ComputedStats(
             periodString: periodStr,
             daysSinceStart: daysSince,
             daysGoalReached: daysGoal,
-            quranPoints: qPoints,
-            quranHasNoData: qNoData,
-            quranTrend: qTrend,
-            currentQuranGoalValue: quranGoalVal,
-            khatmCount: khatm,
-            morningCount: mCount,
-            eveningCount: eCount,
-            sleepCount: sCount,
-            fridaysCount: frCount,
-            fajrCount: fCount,
-            totalDaysInPeriod: totalDays,
-            totalFridaysInPeriod: totalFridays,
-            tasbihTrend: tTrend,
-            tasbihRows: tRows
+            periods: allPeriodStats
         )
         self.isDirty = false
         self.hasComputedOnce = true
@@ -522,6 +629,14 @@ struct StatsView: View {
                 }
             }
             .onChange(of: selectedPeriod) { _, _ in
+                withAnimation(.spring(response: 0.32, dampingFraction: 0.82)) {
+                    quranOffset = 0
+                    adhkarOffset = 0
+                    tasbihOffset = 0
+                    quranDragX = 0
+                    adhkarDragX = 0
+                    tasbihDragX = 0
+                }
                 recomputeData()
             }
             .onChange(of: allDailyRecords) { _, _ in
@@ -541,10 +656,87 @@ struct StatsView: View {
         }
     }
     
+    // MARK: - Card Swipe Navigation
+    
+    private func triggerLightHaptic() {
+        #if os(iOS) && !SKIP
+        let generator = UIImpactFeedbackGenerator(style: .light)
+        generator.impactOccurred()
+        #endif
+    }
+    
+    private func handleCardDragChanged(_ value: DragGesture.Value, offset: Int, dragX: Binding<CGFloat>) {
+        let dx = value.translation.width
+        let dy = value.translation.height
+        guard abs(dx) > abs(dy) else { return }
+        
+        if dx > 0 {
+            // Nach rechts wischen -> frühere Zeiträume (offset + 1)
+            if offset < maxPeriodOffset {
+                dragX.wrappedValue = min(dx * 0.4, 56)
+            } else {
+                // Spürbarer Stopp an der hinteren Grenze (max. 2 Zeiträume zurück)
+                dragX.wrappedValue = min(dx * 0.06, 8)
+            }
+        } else {
+            // Nach links wischen -> wieder nach vorn Richtung Gegenwart (offset - 1)
+            if offset > 0 {
+                dragX.wrappedValue = max(dx * 0.4, -56)
+            } else {
+                // Spürbarer Stopp an der vorderen Grenze (aktueller Zeitraum)
+                dragX.wrappedValue = max(dx * 0.06, -8)
+            }
+        }
+    }
+    
+    private func handleCardDragEnded(_ value: DragGesture.Value, offset: Binding<Int>, dragX: Binding<CGFloat>) {
+        let dx = value.translation.width
+        let dy = value.translation.height
+        let threshold: CGFloat = 42
+        
+        guard abs(dx) > abs(dy) else {
+            withAnimation(.spring(response: 0.28, dampingFraction: 0.8)) {
+                dragX.wrappedValue = 0
+            }
+            return
+        }
+        
+        if dx > threshold {
+            if offset.wrappedValue < maxPeriodOffset {
+                triggerLightHaptic()
+                withAnimation(.spring(response: 0.34, dampingFraction: 0.82)) {
+                    offset.wrappedValue += 1
+                    dragX.wrappedValue = 0
+                }
+            } else {
+                withAnimation(.spring(response: 0.24, dampingFraction: 0.72)) {
+                    dragX.wrappedValue = 0
+                }
+            }
+        } else if dx < -threshold {
+            if offset.wrappedValue > 0 {
+                triggerLightHaptic()
+                withAnimation(.spring(response: 0.34, dampingFraction: 0.82)) {
+                    offset.wrappedValue -= 1
+                    dragX.wrappedValue = 0
+                }
+            } else {
+                withAnimation(.spring(response: 0.24, dampingFraction: 0.72)) {
+                    dragX.wrappedValue = 0
+                }
+            }
+        } else {
+            withAnimation(.spring(response: 0.28, dampingFraction: 0.8)) {
+                dragX.wrappedValue = 0
+            }
+        }
+    }
+    
     // MARK: - Subviews
     
     private var quranCardView: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        let qStats = computedData.period(at: quranOffset)
+        return VStack(alignment: .leading, spacing: 16) {
             HStack(spacing: 8) {
                 Image(systemName: "book.fill")
                     .foregroundColor(Theme.islamicGreen)
@@ -553,38 +745,44 @@ struct StatsView: View {
                     .font(.headline)
                     .foregroundColor(.primary)
                 Spacer()
+                if let label = qStats.cardPeriodLabel {
+                    Text(label)
+                        .font(.caption)
+                        .fontWeight(.semibold)
+                        .foregroundColor(.secondary)
+                }
             }
             
-            trendRow(for: computedData.quranTrend)
+            trendRow(for: qStats.quranTrend)
             
-            if computedData.quranHasNoData {
+            if qStats.quranHasNoData {
                 emptyStateView
             } else {
                 Chart {
-                    ForEach(computedData.quranPoints) { point in
+                    ForEach(qStats.quranPoints) { point in
                         BarMark(
                             x: .value("Day", point.label),
                             y: .value("Pages", point.value)
                         )
-                        .foregroundStyle(progressColor(percentage: point.value / computedData.currentQuranGoalValue).gradient)
+                        .foregroundStyle(progressColor(percentage: point.value / qStats.currentQuranGoalValue).gradient)
                         .cornerRadius(4)
                         .annotation(position: .top, alignment: .center) {
                             if point.value > 0 {
                                 Text("\(Int(point.value))")
                                     .font(.caption2)
                                     .fontWeight(.bold)
-                                    .foregroundColor(progressColor(percentage: point.value / computedData.currentQuranGoalValue))
+                                    .foregroundColor(progressColor(percentage: point.value / qStats.currentQuranGoalValue))
                             }
                         }
                     }
                     
                     RuleMark(
-                        y: .value("Goal", computedData.currentQuranGoalValue)
+                        y: .value("Goal", qStats.currentQuranGoalValue)
                     )
                     .lineStyle(StrokeStyle(lineWidth: 1.5, lineCap: .round, dash: [4, 4]))
                     .foregroundStyle(.orange)
                     .annotation(position: .top, alignment: .trailing) {
-                        Text(L10n.tr("stats_goal", settings.language) + ": \(Int(computedData.currentQuranGoalValue))")
+                        Text(L10n.tr("stats_goal", settings.language) + ": \(Int(qStats.currentQuranGoalValue))")
                             .font(.caption2)
                             .fontWeight(.bold)
                             .foregroundColor(.white)
@@ -604,6 +802,7 @@ struct StatsView: View {
                 }
                 .chartYAxis(.hidden)
                 .animation(.spring(), value: selectedPeriod)
+                .animation(.spring(response: 0.34, dampingFraction: 0.82), value: quranOffset)
             }
             
             Divider()
@@ -618,7 +817,7 @@ struct StatsView: View {
                         .foregroundColor(.secondary)
                 }
                 Spacer()
-                Text("\(computedData.khatmCount)")
+                Text("\(qStats.khatmCount)")
                     .font(.headline)
                     .fontWeight(.bold)
                     .foregroundColor(Theme.islamicGreen)
@@ -627,10 +826,22 @@ struct StatsView: View {
         .padding()
         .background(Theme.cardBackground)
         .cornerRadius(16)
+        .offset(x: quranDragX)
+        .contentShape(Rectangle())
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 18, coordinateSpace: .local)
+                .onChanged { value in
+                    handleCardDragChanged(value, offset: quranOffset, dragX: $quranDragX)
+                }
+                .onEnded { value in
+                    handleCardDragEnded(value, offset: $quranOffset, dragX: $quranDragX)
+                }
+        )
     }
     
     private var adhkarCardView: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        let aStats = computedData.period(at: adhkarOffset)
+        return VStack(alignment: .leading, spacing: 16) {
             HStack(spacing: 8) {
                 Image(systemName: "book.closed.fill")
                     .foregroundColor(Theme.islamicGreen)
@@ -639,37 +850,43 @@ struct StatsView: View {
                     .font(.headline)
                     .foregroundColor(.primary)
                 Spacer()
+                if let label = aStats.cardPeriodLabel {
+                    Text(label)
+                        .font(.caption)
+                        .fontWeight(.semibold)
+                        .foregroundColor(.secondary)
+                }
             }
             
             LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 20) {
                 adhkarStatRing(
                     title: L10n.tr("adhkar_sleep", settings.language),
-                    count: computedData.sleepCount,
-                    total: computedData.totalDaysInPeriod
+                    count: aStats.sleepCount,
+                    total: aStats.totalDaysInPeriod
                 )
                 
                 adhkarStatRing(
                     title: L10n.tr("adhkar_morning", settings.language),
-                    count: computedData.morningCount,
-                    total: computedData.totalDaysInPeriod
+                    count: aStats.morningCount,
+                    total: aStats.totalDaysInPeriod
                 )
                 
                 adhkarStatRing(
                     title: L10n.tr("adhkar_evening", settings.language),
-                    count: computedData.eveningCount,
-                    total: computedData.totalDaysInPeriod
+                    count: aStats.eveningCount,
+                    total: aStats.totalDaysInPeriod
                 )
                 
                 adhkarStatRing(
                     title: L10n.tr("surah_alkahf", settings.language),
-                    count: computedData.fridaysCount,
-                    total: computedData.totalFridaysInPeriod
+                    count: aStats.fridaysCount,
+                    total: aStats.totalFridaysInPeriod
                 )
                 
                 adhkarStatRing(
                     title: L10n.tr("fajr_prayer", settings.language),
-                    count: computedData.fajrCount,
-                    total: computedData.totalDaysInPeriod
+                    count: aStats.fajrCount,
+                    total: aStats.totalDaysInPeriod
                 )
             }
             
@@ -677,10 +894,22 @@ struct StatsView: View {
         .padding()
         .background(Theme.cardBackground)
         .cornerRadius(16)
+        .offset(x: adhkarDragX)
+        .contentShape(Rectangle())
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 18, coordinateSpace: .local)
+                .onChanged { value in
+                    handleCardDragChanged(value, offset: adhkarOffset, dragX: $adhkarDragX)
+                }
+                .onEnded { value in
+                    handleCardDragEnded(value, offset: $adhkarOffset, dragX: $adhkarDragX)
+                }
+        )
     }
     
     private var tasbihCardView: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        let tStats = computedData.period(at: tasbihOffset)
+        return VStack(alignment: .leading, spacing: 16) {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 8) {
                     Image(systemName: "circle.hexagongrid.fill")
@@ -690,12 +919,18 @@ struct StatsView: View {
                         .font(.headline)
                         .foregroundColor(.primary)
                     Spacer()
+                    if let label = tStats.cardPeriodLabel {
+                        Text(label)
+                            .font(.caption)
+                            .fontWeight(.semibold)
+                            .foregroundColor(.secondary)
+                    }
                 }
-                trendRow(for: computedData.tasbihTrend)
+                trendRow(for: tStats.tasbihTrend)
             }
             
             VStack(spacing: 20) {
-                ForEach(computedData.tasbihRows) { row in
+                ForEach(tStats.tasbihRows) { row in
                     tasbihRowView(for: row)
                 }
             }
@@ -704,6 +939,17 @@ struct StatsView: View {
         .padding()
         .background(Theme.cardBackground)
         .cornerRadius(16)
+        .offset(x: tasbihDragX)
+        .contentShape(Rectangle())
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 18, coordinateSpace: .local)
+                .onChanged { value in
+                    handleCardDragChanged(value, offset: tasbihOffset, dragX: $tasbihDragX)
+                }
+                .onEnded { value in
+                    handleCardDragEnded(value, offset: $tasbihOffset, dragX: $tasbihDragX)
+                }
+        )
     }
 
     private func tasbihRowView(for row: TasbihRowData) -> some View {
