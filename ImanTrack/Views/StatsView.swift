@@ -412,14 +412,13 @@ struct StatsView: View {
                 let diff = calendar.dateComponents([.day], from: mondayStart, to: todayStart).day ?? 0
                 totalDays = min(7, max(1, diff + 1))
                 periodEndInclusive = todayStart
-                cardLabel = nil
             } else {
                 totalDays = 7
                 periodEndInclusive = calendar.startOfDay(for: calendar.date(byAdding: .day, value: 6, to: mondayStart) ?? mondayStart)
-                formatter.dateFormat = "w"
-                let weekNum = formatter.string(from: mondayStart)
-                cardLabel = String(format: L10n.tr("calendar_week_short", lang), weekNum)
             }
+            formatter.dateFormat = "w"
+            let weekNum = formatter.string(from: mondayStart)
+            cardLabel = String(format: L10n.tr("calendar_week_short", lang), weekNum)
             
         case .month:
             let baseMonth = startOfCurrentMonth(for: todayStart, calendar: calendar)
@@ -430,13 +429,12 @@ struct StatsView: View {
                 let diff = calendar.dateComponents([.day], from: monthStart, to: todayStart).day ?? 0
                 totalDays = min(daysInMonth, max(1, diff + 1))
                 periodEndInclusive = todayStart
-                cardLabel = nil
             } else {
                 totalDays = daysInMonth
                 periodEndInclusive = calendar.startOfDay(for: calendar.date(byAdding: .day, value: daysInMonth - 1, to: monthStart) ?? monthStart)
-                formatter.dateFormat = "LLLL yyyy"
-                cardLabel = formatter.string(from: monthStart)
             }
+            formatter.dateFormat = "LLLL yyyy"
+            cardLabel = formatter.string(from: monthStart)
         }
         
         let periodRecords = allDailyRecords.filter { record in
