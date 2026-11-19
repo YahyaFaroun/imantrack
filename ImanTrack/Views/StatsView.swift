@@ -65,6 +65,17 @@ extension TasbihCategory: Identifiable {
         case .laIlahaIllallah: return settings.laIlahaIllallahGoal
         }
     }
+    
+    func isEnabled(in settings: UserSettings) -> Bool {
+        switch self {
+        case .istighfar: return settings.istighfarEnabled
+        case .salawat: return settings.salawatEnabled
+        case .subhanAllah: return settings.subhanAllahEnabled
+        case .alhamdulillah: return settings.alhamdulillahEnabled
+        case .allahuAkbar: return settings.allahuAkbarEnabled
+        case .laIlahaIllallah: return settings.laIlahaIllallahEnabled
+        }
+    }
 }
 
 struct ChartDataPoint: Identifiable {
@@ -470,12 +481,13 @@ struct StatsView: View {
         }.count, elapsedFridays)
         let fCount = min(periodRecords.filter { $0.fajrPrayerStatus == "onTime" || $0.fajrPrayerStatus == "late" || $0.isFajrPrayed }.count, totalDays)
         
+        let enabledTasbihCategories = TasbihCategory.allCases.filter { $0.isEnabled(in: settings) }
         let tTrend = computeTrend(offset: offset, for: { record in
-            TasbihCategory.allCases.map { $0.getValue(from: record) }.reduce(0, +)
+            enabledTasbihCategories.map { $0.getValue(from: record) }.reduce(0, +)
         })
         
         var tRows: [TasbihRowData] = []
-        for type in TasbihCategory.allCases {
+        for type in enabledTasbihCategories {
             let totalCount = periodRecords.map { type.getValue(from: $0) }.reduce(0, +)
             let periodGoal: Double
             if type == .salawat && settings.salawatFridayGoalEnabled {

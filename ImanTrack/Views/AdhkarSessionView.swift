@@ -310,7 +310,6 @@ struct AdhkarSessionView: View {
                                         moveItemDown(index: index)
                                     }
                                 )
-                                .id(item.id)
                             }
                             
                             if isSessionAlreadyDone {
@@ -542,34 +541,13 @@ struct AdhkarSessionView: View {
                     }
                     if isVoiceMode {
                         if audioPlayer.activeItemId != item.id {
-                            let settings = settingsList.first
-                            if settings?.adhkarAutoAdvance == true {
-                                advanceToNextItem(after: item, proxy: proxy, isVoice: true)
-                            }
+                            advanceToNextItem(after: item, proxy: proxy, isVoice: true)
                         }
                         return
                     }
                     let settings = settingsList.first
-                    
-                    if let index = adhkarList.firstIndex(where: { $0.id == item.id }) {
-                        if settings?.adhkarAutoCount == true && settings?.adhkarAutoAdvance == true {
-                            advanceToNextItem(after: item, proxy: proxy, isVoice: false)
-                        } else {
-                            // Normales Verhalten (einfach zum unmittelbar nächsten scrollen)
-                            if index + 1 < adhkarList.count {
-                                let nextItem = adhkarList[index + 1]
-                                lastActiveDhikrIndex = index + 1
-                                lastActiveDhikrCount = todayRecord.getAdhkarCount(for: safeKey(for: nextItem))
-                                withAnimation {
-                                    proxy?.scrollTo(nextItem.id, anchor: .center)
-                                }
-                            } else if index == adhkarList.count - 1 {
-                                withAnimation {
-                                    proxy?.scrollTo(adhkarList.last?.id, anchor: .bottom)
-                                }
-                            }
-                        }
-                    }
+                    let shouldAutoStartNext = (settings?.adhkarAutoCount == true && settings?.adhkarAutoAdvance == true)
+                    advanceToNextItem(after: item, proxy: proxy, isVoice: false, autoStartNext: shouldAutoStartNext)
                 }
             }
         }
@@ -588,9 +566,9 @@ struct AdhkarSessionView: View {
         }
     }
     
-    private func advanceToNextItem(after item: AdhkarItem, proxy: ScrollViewProxy?, isVoice: Bool) {
+    private func advanceToNextItem(after item: AdhkarItem, proxy: ScrollViewProxy?, isVoice: Bool, autoStartNext: Bool? = nil) {
         let settings = settingsList.first
-        guard settings?.adhkarAutoAdvance == true else { return }
+        let shouldAutoStart = autoStartNext ?? (settings?.adhkarAutoAdvance == true)
         
         guard let index = adhkarList.firstIndex(where: { $0.id == item.id }) else { return }
         var nextIndex = index + 1
@@ -598,15 +576,23 @@ struct AdhkarSessionView: View {
             nextIndex += 1
         }
         
+        // Falls unterhalb kein offenes Pflicht-Dhikr mehr liegt, prüfe, ob weiter oben noch eines offen ist
+        if nextIndex >= adhkarList.count {
+            if let earlierOpenIndex = adhkarList.firstIndex(where: { !completedItems.contains($0.id) && $0.isMandatory }) {
+                nextIndex = earlierOpenIndex
+            }
+        }
+        
         if nextIndex < adhkarList.count {
             let nextItem = adhkarList[nextIndex]
             lastActiveDhikrIndex = nextIndex
             lastActiveDhikrCount = todayRecord.getAdhkarCount(for: safeKey(for: nextItem))
-            withAnimation {
-                proxy?.scrollTo(nextItem.id, anchor: .center)
+            withAnimation(.easeInOut(duration: 0.35)) {
+                proxy?.scrollTo(nextItem.id, anchor: .top)
             }
             
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+            guard shouldAutoStart else { return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
                 if let proxy = proxy {
                     if isVoice && isVoiceMode {
                         toggleVoicePlayback(item: nextItem, proxy: proxy)
@@ -616,7 +602,7 @@ struct AdhkarSessionView: View {
                 }
             }
         } else {
-            withAnimation {
+            withAnimation(.easeInOut(duration: 0.35)) {
                 proxy?.scrollTo(adhkarList.last?.id, anchor: .bottom)
             }
         }
@@ -746,7 +732,6 @@ struct AdhkarSessionView: View {
                         startAutoCount(item: item, proxy: proxy)
                     } else {
                         activeAutoCountItemId = nil
-                        advanceToNextItem(after: item, proxy: proxy, isVoice: true)
                     }
                 }
             )
@@ -763,7 +748,6 @@ struct AdhkarSessionView: View {
             },
             onFinished: {
                 activeAutoCountItemId = nil
-                advanceToNextItem(after: item, proxy: proxy, isVoice: true)
             }
         )
     }
@@ -859,6 +843,8 @@ struct AdhkarSessionView: View {
     
     private func loadProgressFromDatabase(proxy: ScrollViewProxy) {
         let record = todayRecord
+        var newCounts: [UUID: Int] = [:]
+        var newCompleted = Set<UUID>()
         
         for item in adhkarList {
             let key = safeKey(for: item)
@@ -872,19 +858,23 @@ struct AdhkarSessionView: View {
                     dbCount = oldVal
                 }
             }
-            counts[item.id] = dbCount
+            newCounts[item.id] = dbCount
             if dbCount >= item.count {
-                completedItems.insert(item.id)
+                newCompleted.insert(item.id)
             }
         }
+        counts = newCounts
+        completedItems = newCompleted
         
-        // Finde das erste unvollständige Item, um dorthin zu scrollen
-        if let firstUncompletedIndex = adhkarList.firstIndex(where: { !completedItems.contains($0.id) }) {
+        // Finde das erste noch offene Pflicht-Dhikr, um beim Wiederöffnen automatisch dorthin zu scrollen
+        if let firstUncompletedIndex = adhkarList.firstIndex(where: { $0.isMandatory && !newCompleted.contains($0.id) }) {
             let currentItem = adhkarList[firstUncompletedIndex]
+            let hasPartialProgress = (newCounts[currentItem.id] ?? 0) > 0
+            guard firstUncompletedIndex > 0 || hasPartialProgress || !newCompleted.isEmpty else { return }
             
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-                withAnimation {
-                    proxy.scrollTo(currentItem.id, anchor: .center)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) {
+                withAnimation(.easeInOut(duration: 0.35)) {
+                    proxy.scrollTo(currentItem.id, anchor: .top)
                 }
             }
         }
