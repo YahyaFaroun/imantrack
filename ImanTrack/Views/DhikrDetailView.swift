@@ -351,7 +351,7 @@ struct DhikrDetailView: View {
         case .running:
             return Theme.islamicGreen
         case .paused:
-            return Color.red.opacity(0.14)
+            return Color(red: 35 / 255, green: 9 / 255, blue: 9 / 255)
         }
     }
     
