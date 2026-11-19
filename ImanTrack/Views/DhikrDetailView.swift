@@ -346,22 +346,11 @@ struct DhikrDetailView: View {
     
     private var ringColor: Color {
         switch counterState {
-        case .idle:
+        case .idle, .paused:
             return Color.white.opacity(0.15)
         case .running:
-            return Theme.islamicGreen
-        case .paused:
-            return Color.red
+            return Theme.islamicGreen.opacity(0.55)
         }
-    }
-    
-    // Verhindert bei sehr kleinem Fortschritt (z. B. 76 / 12.000 = 0,63 %), dass durch lineCap: .round
-    // (15 pt Kappenbreite auf 240 pt Kreisumfang ≈ 2 %) oben am Ring ein einzelner runder Knubbel entsteht.
-    private var ringTrimProgress: CGFloat {
-        let raw = CGFloat(getCurrentCount()) / CGFloat(max(1, currentGoal))
-        let minVisibleArc: CGFloat = 15.0 / (240.0 * .pi)
-        guard raw >= minVisibleArc else { return 0 }
-        return min(raw, 1.0)
     }
     
     private var isSmallScreen: Bool {
@@ -526,7 +515,7 @@ struct DhikrDetailView: View {
                         .stroke(Color.primary.opacity(0.1), lineWidth: 15)
                     
                     Circle()
-                        .trim(from: 0, to: ringTrimProgress)
+                        .trim(from: 0, to: CGFloat(getCurrentCount()) / CGFloat(max(1, currentGoal)))
                         .stroke(ringColor, style: StrokeStyle(lineWidth: 15, lineCap: .round))
                         .rotationEffect(.degrees(-90))
                         .animation(.easeInOut(duration: 0.3), value: ringColor)
