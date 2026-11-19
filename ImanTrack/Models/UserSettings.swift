@@ -162,9 +162,9 @@ enum IstighfarForm: String, CaseIterable, Codable {
     
     func subtitle(for lang: String) -> String {
         switch self {
-        case .kurz: return "Astaghfirullah"
-        case .extended: return "Astaghfirullaha wa atubu ilayh"
-        case .gewaltig: return "Astaghfirullahal 'Adheemal-ladhi la ilaha illa Huwal-Hayyul-Qayyumu wa atubu ilayh"
+        case .kurz: return "Istaghfirullah"
+        case .extended: return "Istaghfirullaha wa atubu ilayh"
+        case .gewaltig: return "Istaghfirullahal 'Adheemal-ladhi la ilaha illa Huwal-Hayyul-Qayyumu wa atubu ilayh"
         case .yunus: return "La ilaha illa anta, subhanaka inni kuntu minaz-zalimin"
         case .lang: return "Allahumma Anta Rabbi la ilaha illa Ant. Khalaqtani wa ana 'abduka, wa ana 'ala 'ahdika wa wa'dika ma-stata't. A'udhu bika min sharri ma sana't. Abu'u laka bi-ni'matika 'alayy, wa abu'u bi-dhanbi fa-ghfir li, fa-innahu la yaghfiru-dh-dhunuba illa Ant."
         }
