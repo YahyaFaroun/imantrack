@@ -346,10 +346,12 @@ struct DhikrDetailView: View {
     
     private var ringColor: Color {
         switch counterState {
-        case .idle, .paused:
+        case .idle:
             return Color.white.opacity(0.15)
         case .running:
-            return Theme.islamicGreen.opacity(0.55)
+            return Theme.islamicGreen
+        case .paused:
+            return Color.red.opacity(0.45)
         }
     }
     
