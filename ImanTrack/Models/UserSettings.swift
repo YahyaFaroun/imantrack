@@ -82,6 +82,7 @@ final class UserSettings {
     
     // Tasbih vibration
     var tasbihVibrationEnabled: Bool = true
+    var tasbihVibrationStrength: Int = 0 // 0 = Standard, 1 = Stark, 2 = Sehr stark
     
     // Default Adhkar Playback Tempo Step (0 = Langsam, 1 = Normal, 2 = Schnell)
     var defaultAdhkarSpeedStep: Int = 1
@@ -162,9 +163,9 @@ enum IstighfarForm: String, CaseIterable, Codable {
     
     func subtitle(for lang: String) -> String {
         switch self {
-        case .kurz: return "Istaghfirullah"
-        case .extended: return "Istaghfirullaha wa atubu ilayh"
-        case .gewaltig: return "Istaghfirullahal 'Adheemal-ladhi la ilaha illa Huwal-Hayyul-Qayyumu wa atubu ilayh"
+        case .kurz: return "Astaghfirullah"
+        case .extended: return "Astaghfirullaha wa atubu ilayh"
+        case .gewaltig: return "Astaghfirullahal 'Adheemal-ladhi la ilaha illa Huwal-Hayyul-Qayyumu wa atubu ilayh"
         case .yunus: return "La ilaha illa anta, subhanaka inni kuntu minaz-zalimin"
         case .lang: return "Allahumma Anta Rabbi la ilaha illa Ant. Khalaqtani wa ana 'abduka, wa ana 'ala 'ahdika wa wa'dika ma-stata't. A'udhu bika min sharri ma sana't. Abu'u laka bi-ni'matika 'alayy, wa abu'u bi-dhanbi fa-ghfir li, fa-innahu la yaghfiru-dh-dhunuba illa Ant."
         }
@@ -267,3 +268,40 @@ enum SalawatForm: String, CaseIterable, Codable {
         }
     }
 }
+
+#if os(iOS) && !SKIP
+import UIKit
+
+enum VibrationHelper {
+    /// Löst das haptische Feedback entsprechend der gewählten Stärke aus:
+    /// - 0 (Standard): Bisheriges Verhalten (Manuell = .medium, Auto = .light)
+    /// - 1 (Stark): Kräftigerer Impuls (Manuell = .heavy, Auto = .medium)
+    /// - 2 (Sehr stark): Maximaler Doppel-Impuls (.heavy + .rigid) für spürbar stärkere Vibration
+    static func triggerCountHaptic(strength: Int, isAuto: Bool = false) {
+        switch strength {
+        case 1:
+            let style: UIImpactFeedbackGenerator.FeedbackStyle = isAuto ? .medium : .heavy
+            let gen = UIImpactFeedbackGenerator(style: style)
+            gen.prepare()
+            gen.impactOccurred(intensity: 1.0)
+        case 2:
+            if isAuto {
+                let gen = UIImpactFeedbackGenerator(style: .heavy)
+                gen.prepare()
+                gen.impactOccurred(intensity: 1.0)
+            } else {
+                let heavyGen = UIImpactFeedbackGenerator(style: .heavy)
+                heavyGen.prepare()
+                heavyGen.impactOccurred(intensity: 1.0)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.045) {
+                    let rigidGen = UIImpactFeedbackGenerator(style: .rigid)
+                    rigidGen.impactOccurred(intensity: 1.0)
+                }
+            }
+        default:
+            UIImpactFeedbackGenerator(style: isAuto ? .light : .medium)
+                .impactOccurred()
+        }
+    }
+}
+#endif
