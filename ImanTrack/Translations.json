@@ -3397,6 +3397,28 @@
     "ru": "Субхан Аллахи ва бихамдихи",
     "bn": "সুবহানাল্লাহি ওয়া বিহামদিহী"
   },
+  "tasbih_bg_caught_up_fmt": {
+    "de": "+%@ nachgetragen",
+    "en": "+%@ added",
+    "ar": "+%@ تمت إضافتها",
+    "tr": "+%@ eklendi",
+    "id": "+%@ ditambahkan",
+    "ms": "+%@ ditambah",
+    "fr": "+%@ ajoutés",
+    "es": "+%@ añadidos",
+    "ur": "+%@ شامل کیے گئے",
+    "ru": "+%@ добавлено",
+    "bn": "+%@ যোগ করা হয়েছে",
+    "fa": "+%@ اضافه شد",
+    "ha": "An ƙara +%@",
+    "jv": "+%@ ditambahake",
+    "ku": "+%@ hat زێدەکردن",
+    "pa": "+%@ ਜੋੜੇ ਗਏ",
+    "ps": "+%@ اضافه شول",
+    "so": "+%@ lagu daray",
+    "sw": "+%@ imeongezwa",
+    "uz": "+%@ qo'shildi"
+  },
   "tasbih_correct_last_action": {
     "de": "%@ entfernen (-100%)",
     "en": "Remove %@ (-100%)",
@@ -4687,5 +4709,57 @@
     "ar": "بدأ اليوم الإسلامي الجديد! ✨ تم إعادة تعيين المسارات اليومية.",
     "tr": "Yeni İslami gün başladı! ✨ Günlük takipleriniz sıfırlandı.",
     "fr": "Le nouveau jour islamique a commencé ! ✨ Vos suivis ont été réinitialisés."
+  },
+  "vibration_strength": {
+    "de": "Vibrationsstärke",
+    "en": "Vibration Strength",
+    "ar": "قوة الاهتزاز",
+    "tr": "Titreşim Gücü",
+    "id": "Kekuatan Getaran",
+    "ms": "Kekuatan Getaran",
+    "fr": "Intensité de la vibration",
+    "es": "Intensidad de vibración",
+    "ur": "وائبریشن کی شدت",
+    "ru": "Сила вибрации",
+    "bn": "কম্পনের তীব্রতা"
+  },
+  "vibration_standard": {
+    "de": "Standard",
+    "en": "Standard",
+    "ar": "عادي",
+    "tr": "Standart",
+    "id": "Standar",
+    "ms": "Standard",
+    "fr": "Standard",
+    "es": "Estándar",
+    "ur": "معیاری",
+    "ru": "Стандарт",
+    "bn": "স্বাভাবিক"
+  },
+  "vibration_strong": {
+    "de": "Stark",
+    "en": "Strong",
+    "ar": "قوي",
+    "tr": "Güçlü",
+    "id": "Kuat",
+    "ms": "Kuat",
+    "fr": "Fort",
+    "es": "Fuerte",
+    "ur": "تیز",
+    "ru": "Сильная",
+    "bn": "শক্তিশালী"
+  },
+  "vibration_extra_strong": {
+    "de": "Sehr stark",
+    "en": "Extra Strong",
+    "ar": "قوي جداً",
+    "tr": "Çok Güçlü",
+    "id": "Sangat Kuat",
+    "ms": "Sangat Kuat",
+    "fr": "Très fort",
+    "es": "Muy fuerte",
+    "ur": "بہت تیز",
+    "ru": "Очень сильная",
+    "bn": "খুব শক্তিশালী"
   }
 }

@@ -54,6 +54,7 @@ struct DhikrDetailView: View {
     @State private var lastTickDate: Date? = nil
     @State private var backgroundEnteredAt: Date? = nil
     @State private var backgroundTrackingDate: Date? = nil
+    @State private var caughtUpCountBadge: Int? = nil
     private let maxBackgroundAutoCountDuration: TimeInterval = 30 * 60 // Max. 30 Minuten Auto-Stopp bei gesperrtem Display
     @FocusState var isTextFieldFocused: Bool
     
@@ -560,6 +561,18 @@ struct DhikrDetailView: View {
                     }
                     .padding(.horizontal, 20)
                     .multilineTextAlignment(.center)
+                    .overlay(alignment: .top) {
+                        if let caughtUp = caughtUpCountBadge, caughtUp > 0 {
+                            Text(String(format: L10n.tr("tasbih_bg_caught_up_fmt", settings.language), formatNumber(caughtUp)))
+                                .font(.system(size: 12, weight: .bold, design: .rounded))
+                                .foregroundColor(.white)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 4)
+                                .background(Capsule().fill(Theme.islamicGreen))
+                                .offset(y: -30)
+                                .transition(.opacity.combined(with: .scale(scale: 0.9)))
+                        }
+                    }
                 }
                 .frame(width: 240, height: 240)
                 .contentShape(Circle())
@@ -853,15 +866,22 @@ struct DhikrDetailView: View {
                     selectedIndex = 0
                 }
             }
+            restorePersistedBackgroundSessionIfNeeded()
         }
         .onDisappear {
-            pauseTimer()
-            backgroundEnteredAt = nil
-            backgroundTrackingDate = nil
-            lastTickDate = nil
-            counterState = .idle
-            sessionCount = 0
-            lastManualAddAmount = 0
+            if scenePhase == .active {
+                pauseTimer()
+                clearPersistedBackgroundState()
+                backgroundEnteredAt = nil
+                backgroundTrackingDate = nil
+                lastTickDate = nil
+                counterState = .idle
+                sessionCount = 0
+                lastManualAddAmount = 0
+            } else {
+                autoTimer?.invalidate()
+                autoTimer = nil
+            }
         }
         .onChange(of: scenePhase) { _, newPhase in
             handleScenePhaseChange(newPhase)
@@ -919,10 +939,72 @@ struct DhikrDetailView: View {
         }
     }
     
+    private var currentTargetIdentifier: String {
+        if let custom = customTasbih {
+            return "custom_\(custom.id)"
+        } else if let type = type {
+            return "type_\(type.rawValue)"
+        }
+        return "unknown"
+    }
+    
+    private func persistBackgroundState(startDate: Date) {
+        let defaults = UserDefaults.standard
+        defaults.set(true, forKey: "tasbih_bg_active")
+        defaults.set(startDate.timeIntervalSince1970, forKey: "tasbih_bg_timestamp")
+        defaults.set(solarManager.currentTrackingDate.timeIntervalSince1970, forKey: "tasbih_bg_tracking_date")
+        defaults.set(max(0.2, interval), forKey: "tasbih_bg_interval")
+        defaults.set(currentTargetIdentifier, forKey: "tasbih_bg_target_id")
+        defaults.set(sessionCount, forKey: "tasbih_bg_session_count")
+    }
+    
+    private func clearPersistedBackgroundState() {
+        let defaults = UserDefaults.standard
+        defaults.set(false, forKey: "tasbih_bg_active")
+        defaults.removeObject(forKey: "tasbih_bg_timestamp")
+        defaults.removeObject(forKey: "tasbih_bg_tracking_date")
+        defaults.removeObject(forKey: "tasbih_bg_interval")
+        defaults.removeObject(forKey: "tasbih_bg_target_id")
+        defaults.removeObject(forKey: "tasbih_bg_session_count")
+    }
+    
+    private func showCaughtUpFeedback(_ count: Int) {
+        guard count > 0 else { return }
+        withAnimation(.easeInOut(duration: 0.25)) {
+            caughtUpCountBadge = count
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) {
+            withAnimation(.easeInOut(duration: 0.25)) {
+                if self.caughtUpCountBadge == count {
+                    self.caughtUpCountBadge = nil
+                }
+            }
+        }
+    }
+    
+    private func addTicks(_ ticks: Int, to record: DailyRecord) {
+        guard ticks > 0 else { return }
+        if let custom = customTasbih {
+            let current = max(0, record.getCustomTasbihCount(for: custom.id))
+            record.setCustomTasbihCount(for: custom.id, count: min(current + ticks, 500_000))
+        } else if let type = type {
+            switch type {
+            case .istighfar: record.istighfarCount = min(max(0, record.istighfarCount) + ticks, 500_000)
+            case .salawat: record.salawatCount = min(max(0, record.salawatCount) + ticks, 500_000)
+            case .subhanAllah: record.subhanAllahCount = min(max(0, record.subhanAllahCount) + ticks, 500_000)
+            case .alhamdulillah: record.alhamdulillahCount = min(max(0, record.alhamdulillahCount) + ticks, 500_000)
+            case .allahuAkbar: record.allahuAkbarCount = min(max(0, record.allahuAkbarCount) + ticks, 500_000)
+            case .laIlahaIllallah: record.laIlahaIllallahCount = min(max(0, record.laIlahaIllallahCount) + ticks, 500_000)
+            }
+        }
+    }
+    
     private func startTimer() {
         autoTimer?.invalidate()
         autoTimer = nil
-        lastTickDate = Date()
+        let now = Date()
+        lastTickDate = now
+        persistBackgroundState(startDate: now)
         #if os(iOS) && !SKIP
         UIApplication.shared.isIdleTimerDisabled = true
         #endif
@@ -931,8 +1013,10 @@ struct DhikrDetailView: View {
             repeats: true
         ) { _ in
             DispatchQueue.main.async {
-                self.lastTickDate = Date()
+                let tickNow = Date()
+                self.lastTickDate = tickNow
                 self.incrementCount(isAuto: true)
+                self.persistBackgroundState(startDate: tickNow)
             }
         }
     }
@@ -941,87 +1025,133 @@ struct DhikrDetailView: View {
         autoTimer?.invalidate()
         autoTimer = nil
         lastTickDate = nil
+        clearPersistedBackgroundState()
         #if os(iOS) && !SKIP
         UIApplication.shared.isIdleTimerDisabled = false
         #endif
+    }
+    
+    private func restorePersistedBackgroundSessionIfNeeded() {
+        let defaults = UserDefaults.standard
+        guard defaults.bool(forKey: "tasbih_bg_active"),
+              defaults.string(forKey: "tasbih_bg_target_id") == currentTargetIdentifier else { return }
+        
+        let savedTs = defaults.double(forKey: "tasbih_bg_timestamp")
+        guard savedTs > 0 else {
+            clearPersistedBackgroundState()
+            return
+        }
+        let savedTrackingTs = defaults.double(forKey: "tasbih_bg_tracking_date")
+        let savedInterval = defaults.double(forKey: "tasbih_bg_interval")
+        let savedSessionCount = defaults.integer(forKey: "tasbih_bg_session_count")
+        
+        sessionCount = max(sessionCount, savedSessionCount)
+        counterState = .running
+        let bgStart = Date(timeIntervalSince1970: savedTs)
+        let prevTrackingDate = savedTrackingTs > 0 ? Date(timeIntervalSince1970: savedTrackingTs) : nil
+        let effectiveInterval = savedInterval > 0 ? savedInterval : max(0.2, interval)
+        
+        applyBackgroundCatchUp(bgStart: bgStart, prevTrackingDate: prevTrackingDate, currentInterval: effectiveInterval)
+    }
+    
+    private func applyBackgroundCatchUp(bgStart: Date, prevTrackingDate: Date?, currentInterval: TimeInterval) {
+        backgroundEnteredAt = nil
+        backgroundTrackingDate = nil
+        clearPersistedBackgroundState()
+        
+        let now = Date()
+        solarManager.checkMaghribCountdownAndTransitions()
+        
+        // 1. Maghrib-Übergang prüfen: Wurde das Display VOR Maghrib gesperrt und NACH Maghrib entsperrt?
+        if let prevDate = prevTrackingDate,
+           !Calendar.current.isDate(prevDate, inSameDayAs: solarManager.currentTrackingDate) {
+            let dayEndBoundary: Date
+            if let maghrib = solarManager.getMaghribDate(for: prevDate), maghrib > bgStart {
+                dayEndBoundary = maghrib
+            } else if let maghribFromBg = solarManager.getMaghribDate(for: bgStart), maghribFromBg > bgStart {
+                dayEndBoundary = maghribFromBg
+            } else {
+                dayEndBoundary = Calendar.current.date(byAdding: .day, value: 1, to: Calendar.current.startOfDay(for: prevDate)) ?? now
+            }
+            
+            let elapsedBeforeMaghrib = min(max(0, dayEndBoundary.timeIntervalSince(bgStart)), maxBackgroundAutoCountDuration)
+            let preMaghribTicks = Int(elapsedBeforeMaghrib / max(0.2, currentInterval))
+            if preMaghribTicks > 0 {
+                // Zählungen vor Maghrib exakt auf den alten Tag buchen!
+                let oldRecord = DailyRecord.current(in: modelContext, allRecords: allDailyRecords, date: prevDate)
+                addTicks(preMaghribTicks, to: oldRecord)
+                try? modelContext.save()
+                showCaughtUpFeedback(preMaghribTicks)
+            }
+            
+            // Erst danach den Tageswechsel für den neuen Tag ausführen
+            handleMaghribReset()
+            return
+        }
+        
+        // 2. Normaler Fall (gleicher islamischer Tag)
+        let elapsed = max(0, now.timeIntervalSince(bgStart))
+        let effectiveElapsed = min(elapsed, maxBackgroundAutoCountDuration)
+        let missedTicks = Int(effectiveElapsed / max(0.2, currentInterval))
+        
+        if missedTicks > 0 {
+            let record = todayRecord
+            let previousCount = getCurrentCount()
+            let goal = currentGoal
+            
+            addTicks(missedTicks, to: record)
+            sessionCount += missedTicks
+            try? modelContext.save()
+            
+            showCaughtUpFeedback(missedTicks)
+            
+            let newCount = getCurrentCount()
+            if previousCount < goal && newCount >= goal {
+                AdhkarReminderManager.shared.scheduleReminders(container: modelContext.container)
+                withAnimation {
+                    showMashaAllah = true
+                }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
+                    withAnimation {
+                        showMashaAllah = false
+                    }
+                }
+            }
+        }
+        
+        // Nach 30 Minuten durchgehender Sperrzeit automatisch pausieren (Auto-Stopp), sonst nahtlos weiterzählen
+        if elapsed >= maxBackgroundAutoCountDuration {
+            counterState = .paused
+            pauseTimer()
+        } else {
+            startTimer()
+        }
     }
     
     private func handleScenePhaseChange(_ newPhase: ScenePhase) {
         switch newPhase {
         case .background:
             if counterState == .running && settings.tasbihAutoCount {
-                if backgroundEnteredAt == nil {
-                    backgroundEnteredAt = lastTickDate ?? Date()
-                    backgroundTrackingDate = solarManager.currentTrackingDate
-                }
+                let start = backgroundEnteredAt ?? lastTickDate ?? Date()
+                backgroundEnteredAt = start
+                backgroundTrackingDate = solarManager.currentTrackingDate
+                persistBackgroundState(startDate: start)
                 autoTimer?.invalidate()
                 autoTimer = nil
             }
         case .active:
-            guard counterState == .running,
-                  settings.tasbihAutoCount,
-                  let bgStart = backgroundEnteredAt else { return }
-            
-            backgroundEnteredAt = nil
-            let prevTrackingDate = backgroundTrackingDate
-            backgroundTrackingDate = nil
-            
-            // Prüfen, ob während der Sperrzeit Maghrib (neuer islamischer Tag) eingetreten ist
-            solarManager.checkMaghribCountdownAndTransitions()
-            if let prevDate = prevTrackingDate,
-               !Calendar.current.isDate(prevDate, inSameDayAs: solarManager.currentTrackingDate) {
-                handleMaghribReset()
-                return
-            }
-            
-            let now = Date()
-            let elapsed = max(0, now.timeIntervalSince(bgStart))
-            let effectiveElapsed = min(elapsed, maxBackgroundAutoCountDuration)
-            let currentInterval = max(0.2, interval)
-            let missedTicks = Int(effectiveElapsed / currentInterval)
-            
-            if missedTicks > 0 {
-                let record = todayRecord
-                let previousCount = getCurrentCount()
-                let goal = currentGoal
-                
-                if let custom = customTasbih {
-                    let current = max(0, record.getCustomTasbihCount(for: custom.id))
-                    record.setCustomTasbihCount(for: custom.id, count: min(current + missedTicks, 500_000))
-                } else if let type = type {
-                    switch type {
-                    case .istighfar: record.istighfarCount = min(max(0, record.istighfarCount) + missedTicks, 500_000)
-                    case .salawat: record.salawatCount = min(max(0, record.salawatCount) + missedTicks, 500_000)
-                    case .subhanAllah: record.subhanAllahCount = min(max(0, record.subhanAllahCount) + missedTicks, 500_000)
-                    case .alhamdulillah: record.alhamdulillahCount = min(max(0, record.alhamdulillahCount) + missedTicks, 500_000)
-                    case .allahuAkbar: record.allahuAkbarCount = min(max(0, record.allahuAkbarCount) + missedTicks, 500_000)
-                    case .laIlahaIllallah: record.laIlahaIllallahCount = min(max(0, record.laIlahaIllallahCount) + missedTicks, 500_000)
-                    }
+            if counterState == .running && settings.tasbihAutoCount {
+                if let bgStart = backgroundEnteredAt {
+                    applyBackgroundCatchUp(
+                        bgStart: bgStart,
+                        prevTrackingDate: backgroundTrackingDate,
+                        currentInterval: max(0.2, interval)
+                    )
+                } else {
+                    restorePersistedBackgroundSessionIfNeeded()
                 }
-                
-                sessionCount += missedTicks
-                try? modelContext.save()
-                
-                let newCount = getCurrentCount()
-                if previousCount < goal && newCount >= goal {
-                    AdhkarReminderManager.shared.scheduleReminders(container: modelContext.container)
-                    withAnimation {
-                        showMashaAllah = true
-                    }
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
-                        withAnimation {
-                            showMashaAllah = false
-                        }
-                    }
-                }
-            }
-            
-            // Nach 30 Minuten durchgehender Sperrzeit automatisch pausieren (Auto-Stopp), sonst nahtlos weiterzählen
-            if elapsed >= maxBackgroundAutoCountDuration {
-                counterState = .paused
-                pauseTimer()
             } else {
-                startTimer()
+                restorePersistedBackgroundSessionIfNeeded()
             }
         default:
             break
