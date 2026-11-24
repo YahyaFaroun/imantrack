@@ -7,7 +7,10 @@ public struct TasbihActivityAttributes: ActivityAttributes {
     public struct ContentState: Codable, Hashable {
         public var currentCount: Int
         public var goalCount: Int
+        public var formattedCount: String
+        public var formattedGoalLabel: String
         public var formattedCountAndGoal: String
+        public var isGoalReached: Bool
         public var sessionStartDate: Date
         public var progressStartDate: Date
         public var estimatedGoalDate: Date
@@ -17,7 +20,10 @@ public struct TasbihActivityAttributes: ActivityAttributes {
         public init(
             currentCount: Int,
             goalCount: Int,
+            formattedCount: String,
+            formattedGoalLabel: String,
             formattedCountAndGoal: String,
+            isGoalReached: Bool,
             sessionStartDate: Date,
             progressStartDate: Date,
             estimatedGoalDate: Date,
@@ -26,7 +32,10 @@ public struct TasbihActivityAttributes: ActivityAttributes {
         ) {
             self.currentCount = currentCount
             self.goalCount = goalCount
+            self.formattedCount = formattedCount
+            self.formattedGoalLabel = formattedGoalLabel
             self.formattedCountAndGoal = formattedCountAndGoal
+            self.isGoalReached = isGoalReached
             self.sessionStartDate = sessionStartDate
             self.progressStartDate = progressStartDate
             self.estimatedGoalDate = estimatedGoalDate
@@ -38,15 +47,18 @@ public struct TasbihActivityAttributes: ActivityAttributes {
     public var dhikrTitle: String
     public var stopButtonTitle: String
     public var activeStatusTitle: String
+    public var goalReachedTitle: String
     
     public init(
         dhikrTitle: String,
         stopButtonTitle: String,
-        activeStatusTitle: String
+        activeStatusTitle: String,
+        goalReachedTitle: String
     ) {
         self.dhikrTitle = dhikrTitle
         self.stopButtonTitle = stopButtonTitle
         self.activeStatusTitle = activeStatusTitle
+        self.goalReachedTitle = goalReachedTitle
     }
 }
 
@@ -84,92 +96,147 @@ private enum WidgetTheme {
     static let stopButtonFg = Color.red.opacity(0.88)
 }
 
-struct TasbihLockScreenLiveActivityView: View {
-    let context: ActivityViewContext<TasbihActivityAttributes>
+private struct TasbihCircularRingProgressStyle: ProgressViewStyle {
+    let lineWidth: CGFloat
+    
+    func makeBody(configuration: Configuration) -> some View {
+        let fraction = min(max(CGFloat(configuration.fractionCompleted ?? 0), 0), 1)
+        ZStack {
+            Circle()
+                .stroke(Color.white.opacity(0.12), lineWidth: lineWidth)
+            
+            Circle()
+                .trim(from: 0, to: fraction)
+                .stroke(
+                    WidgetTheme.islamicGreen,
+                    style: StrokeStyle(lineWidth: lineWidth, lineCap: .round)
+                )
+                .rotationEffect(.degrees(-90))
+        }
+    }
+}
+
+private struct TasbihLiveProgressRingView: View {
+    let state: TasbihActivityAttributes.ContentState
+    let diameter: CGFloat
+    let lineWidth: CGFloat
     
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            // Obere Zeile: Kategorie-Name + Laufende Sitzungsdauer
-            HStack(alignment: .center, spacing: 8) {
-                HStack(spacing: 6) {
-                    Image(systemName: "circle.hexagongrid.fill")
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundColor(WidgetTheme.islamicGreen)
-                    
-                    Text(context.attributes.dhikrTitle)
-                        .font(.system(size: 16, weight: .bold, design: .rounded))
-                        .foregroundColor(.white)
-                        .lineLimit(1)
+        ZStack {
+            if state.isGoalReached {
+                Circle()
+                    .stroke(WidgetTheme.islamicGreen, lineWidth: lineWidth)
+            } else {
+                ProgressView(
+                    timerInterval: state.progressStartDate...state.estimatedGoalDate,
+                    countsDown: false
+                ) {
+                    EmptyView()
+                } currentValueLabel: {
+                    EmptyView()
                 }
-                
-                Spacer(minLength: 8)
-                
+                .progressViewStyle(TasbihCircularRingProgressStyle(lineWidth: lineWidth))
+                .labelsHidden()
+            }
+        }
+        .frame(width: diameter, height: diameter)
+    }
+}
+
+private struct TasbihLiveActivityRowContent: View {
+    let attributes: TasbihActivityAttributes
+    let state: TasbihActivityAttributes.ContentState
+    
+    var body: some View {
+        HStack(alignment: .center, spacing: 12) {
+            // 1. Links: Fortschrittsring (54pt, Strichstärke 5)
+            TasbihLiveProgressRingView(
+                state: state,
+                diameter: 54,
+                lineWidth: 5
+            )
+            
+            // 2. Mitte: Kategorie-Name (mit kleinem grünem Punkt), Zählerstand, Tagesziel/Erreicht · Sitzungsdauer
+            VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 5) {
                     Circle()
                         .fill(WidgetTheme.islamicGreen)
                         .frame(width: 6, height: 6)
                     
+                    Text(attributes.dhikrTitle)
+                        .font(.system(size: 12, weight: .medium, design: .rounded))
+                        .foregroundColor(.white.opacity(0.55))
+                        .lineLimit(1)
+                }
+                
+                Text(state.formattedCount)
+                    .font(.system(size: 26, weight: .bold, design: .rounded))
+                    .monospacedDigit()
+                    .foregroundColor(.white)
+                    .lineLimit(1)
+                
+                HStack(spacing: 4) {
+                    if state.isGoalReached {
+                        Image(systemName: "checkmark")
+                            .font(.system(size: 10, weight: .bold))
+                            .foregroundColor(WidgetTheme.islamicGreen)
+                        
+                        Text(attributes.goalReachedTitle)
+                            .font(.system(size: 12, weight: .medium, design: .rounded))
+                            .foregroundColor(.white.opacity(0.55))
+                            .lineLimit(1)
+                    } else {
+                        Text(state.formattedGoalLabel)
+                            .font(.system(size: 12, weight: .medium, design: .rounded))
+                            .foregroundColor(.white.opacity(0.55))
+                            .lineLimit(1)
+                    }
+                    
+                    Text("·")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundColor(.white.opacity(0.45))
+                    
                     Text(
-                        timerInterval: context.state.sessionStartDate...context.state.autoStopDate,
+                        timerInterval: state.sessionStartDate...state.autoStopDate,
                         countsDown: false
                     )
-                    .font(.system(size: 13, weight: .semibold, design: .monospaced))
-                    .foregroundColor(.white.opacity(0.75))
-                    .multilineTextAlignment(.trailing)
-                    .frame(width: 56, alignment: .trailing)
+                    .font(.system(size: 12, weight: .medium, design: .rounded))
+                    .monospacedDigit()
+                    .foregroundColor(.white.opacity(0.55))
+                    .lineLimit(1)
                 }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
             
-            // Fortschrittsbalken, der über ProgressView(timerInterval:) bis zum Zielzeitpunkt sichtbar weiterläuft
-            ProgressView(
-                timerInterval: context.state.progressStartDate...context.state.estimatedGoalDate,
-                countsDown: false
-            ) {
-                EmptyView()
-            } currentValueLabel: {
-                EmptyView()
-            }
-            .tint(WidgetTheme.islamicGreen)
-            .labelsHidden()
-            
-            // Untere Zeile: Aktueller Zählerstand / Tagesziel ("1.335 / 12.000"), Statuszeile + Stopp-Button
-            HStack(alignment: .center, spacing: 12) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(context.state.formattedCountAndGoal)
-                        .font(.system(size: 18, weight: .bold, design: .rounded))
-                        .foregroundColor(.white)
-                    
-                    Text(context.attributes.activeStatusTitle)
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundColor(.white.opacity(0.55))
-                }
-                
-                Spacer(minLength: 8)
-                
-                Button(intent: StopTasbihLiveActivityIntent()) {
-                    HStack(spacing: 6) {
-                        Image(systemName: "stop.fill")
-                            .font(.system(size: 11, weight: .bold))
-                        Text(context.attributes.stopButtonTitle)
-                            .font(.system(size: 13, weight: .bold, design: .rounded))
-                    }
+            // 3. Rechts: Runder Stopp-Knopf (44pt Durchmesser, rotes Quadrat-Symbol ohne Text)
+            Button(intent: StopTasbihLiveActivityIntent()) {
+                Image(systemName: "stop.fill")
+                    .font(.system(size: 15, weight: .bold))
                     .foregroundColor(WidgetTheme.stopButtonFg)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 8)
+                    .frame(width: 44, height: 44)
                     .background(
-                        Capsule()
+                        Circle()
                             .fill(WidgetTheme.stopButtonBg)
                     )
                     .overlay(
-                        Capsule()
-                            .stroke(WidgetTheme.stopButtonBorder, lineWidth: 1.2)
+                        Circle()
+                            .stroke(WidgetTheme.stopButtonBorder, lineWidth: 1.5)
                     )
-                }
-                .buttonStyle(.plain)
             }
+            .buttonStyle(.plain)
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 14)
+    }
+}
+
+struct TasbihLockScreenLiveActivityView: View {
+    let context: ActivityViewContext<TasbihActivityAttributes>
+    
+    var body: some View {
+        TasbihLiveActivityRowContent(
+            attributes: context.attributes,
+            state: context.state
+        )
+        .padding(14)
         .activityBackgroundTint(WidgetTheme.cardBackground)
         .activitySystemActionForegroundColor(WidgetTheme.islamicGreen)
     }
@@ -182,93 +249,32 @@ struct TasbihLiveActivityWidget: Widget {
             TasbihLockScreenLiveActivityView(context: context)
         } dynamicIsland: { context in
             DynamicIsland {
-                DynamicIslandExpandedRegion(.leading) {
-                    HStack(spacing: 6) {
-                        Image(systemName: "circle.hexagongrid.fill")
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundColor(WidgetTheme.islamicGreen)
-                        Text(context.attributes.dhikrTitle)
-                            .font(.system(size: 14, weight: .bold, design: .rounded))
-                            .foregroundColor(.white)
-                            .lineLimit(1)
-                    }
-                }
-                DynamicIslandExpandedRegion(.trailing) {
-                    Text(
-                        timerInterval: context.state.sessionStartDate...context.state.autoStopDate,
-                        countsDown: false
-                    )
-                    .font(.system(size: 13, weight: .semibold, design: .monospaced))
-                    .foregroundColor(WidgetTheme.islamicGreen)
-                    .multilineTextAlignment(.trailing)
-                    .frame(width: 54, alignment: .trailing)
-                }
                 DynamicIslandExpandedRegion(.bottom) {
-                    VStack(spacing: 10) {
-                        ProgressView(
-                            timerInterval: context.state.progressStartDate...context.state.estimatedGoalDate,
-                            countsDown: false
-                        ) {
-                            EmptyView()
-                        } currentValueLabel: {
-                            EmptyView()
-                        }
-                        .tint(WidgetTheme.islamicGreen)
-                        .labelsHidden()
-                        
-                        HStack(alignment: .center) {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(context.state.formattedCountAndGoal)
-                                    .font(.system(size: 15, weight: .bold, design: .rounded))
-                                    .foregroundColor(.white)
-                                
-                                Text(context.attributes.activeStatusTitle)
-                                    .font(.system(size: 11, weight: .medium))
-                                    .foregroundColor(.white.opacity(0.55))
-                            }
-                            
-                            Spacer()
-                            
-                            Button(intent: StopTasbihLiveActivityIntent()) {
-                                HStack(spacing: 5) {
-                                    Image(systemName: "stop.fill")
-                                        .font(.system(size: 10, weight: .bold))
-                                    Text(context.attributes.stopButtonTitle)
-                                        .font(.system(size: 12, weight: .bold, design: .rounded))
-                                }
-                                .foregroundColor(WidgetTheme.stopButtonFg)
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 6)
-                                .background(Capsule().fill(WidgetTheme.stopButtonBg))
-                                .overlay(Capsule().stroke(WidgetTheme.stopButtonBorder, lineWidth: 1))
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                    .padding(.top, 4)
+                    TasbihLiveActivityRowContent(
+                        attributes: context.attributes,
+                        state: context.state
+                    )
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 4)
                 }
             } compactLeading: {
-                HStack(spacing: 4) {
-                    Image(systemName: "circle.hexagongrid.fill")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundColor(WidgetTheme.islamicGreen)
-                    Text(context.attributes.dhikrTitle)
-                        .font(.system(size: 12, weight: .semibold, design: .rounded))
-                        .foregroundColor(.white)
-                        .lineLimit(1)
-                }
-            } compactTrailing: {
-                Text(
-                    timerInterval: context.state.sessionStartDate...context.state.autoStopDate,
-                    countsDown: false
+                TasbihLiveProgressRingView(
+                    state: context.state,
+                    diameter: 20,
+                    lineWidth: 2.5
                 )
-                .font(.system(size: 12, weight: .semibold, design: .monospaced))
-                .foregroundColor(WidgetTheme.islamicGreen)
-                .frame(width: 44, alignment: .trailing)
+            } compactTrailing: {
+                Text(context.state.formattedCount)
+                    .font(.system(size: 13, weight: .bold, design: .rounded))
+                    .monospacedDigit()
+                    .foregroundColor(.white)
+                    .lineLimit(1)
             } minimal: {
-                Image(systemName: "circle.hexagongrid.fill")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundColor(WidgetTheme.islamicGreen)
+                TasbihLiveProgressRingView(
+                    state: context.state,
+                    diameter: 20,
+                    lineWidth: 2.5
+                )
             }
         }
     }

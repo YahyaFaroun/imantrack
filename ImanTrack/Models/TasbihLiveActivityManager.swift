@@ -9,7 +9,10 @@ public struct TasbihActivityAttributes: ActivityAttributes {
     public struct ContentState: Codable, Hashable {
         public var currentCount: Int
         public var goalCount: Int
+        public var formattedCount: String
+        public var formattedGoalLabel: String
         public var formattedCountAndGoal: String
+        public var isGoalReached: Bool
         public var sessionStartDate: Date
         public var progressStartDate: Date
         public var estimatedGoalDate: Date
@@ -19,7 +22,10 @@ public struct TasbihActivityAttributes: ActivityAttributes {
         public init(
             currentCount: Int,
             goalCount: Int,
+            formattedCount: String,
+            formattedGoalLabel: String,
             formattedCountAndGoal: String,
+            isGoalReached: Bool,
             sessionStartDate: Date,
             progressStartDate: Date,
             estimatedGoalDate: Date,
@@ -28,7 +34,10 @@ public struct TasbihActivityAttributes: ActivityAttributes {
         ) {
             self.currentCount = currentCount
             self.goalCount = goalCount
+            self.formattedCount = formattedCount
+            self.formattedGoalLabel = formattedGoalLabel
             self.formattedCountAndGoal = formattedCountAndGoal
+            self.isGoalReached = isGoalReached
             self.sessionStartDate = sessionStartDate
             self.progressStartDate = progressStartDate
             self.estimatedGoalDate = estimatedGoalDate
@@ -40,15 +49,18 @@ public struct TasbihActivityAttributes: ActivityAttributes {
     public var dhikrTitle: String
     public var stopButtonTitle: String
     public var activeStatusTitle: String
+    public var goalReachedTitle: String
     
     public init(
         dhikrTitle: String,
         stopButtonTitle: String,
-        activeStatusTitle: String
+        activeStatusTitle: String,
+        goalReachedTitle: String
     ) {
         self.dhikrTitle = dhikrTitle
         self.stopButtonTitle = stopButtonTitle
         self.activeStatusTitle = activeStatusTitle
+        self.goalReachedTitle = goalReachedTitle
     }
 }
 
@@ -116,13 +128,15 @@ final class TasbihLiveActivityManager {
             goalCount: goalCount,
             intervalSeconds: intervalSeconds,
             maxBackgroundDuration: maxBackgroundDuration,
-            maghribDate: maghribDate
+            maghribDate: maghribDate,
+            language: language
         )
         
         let attributes = TasbihActivityAttributes(
             dhikrTitle: dhikrTitle,
             stopButtonTitle: L10n.tr("tasbih_live_stop", language),
-            activeStatusTitle: L10n.tr("tasbih_live_active", language)
+            activeStatusTitle: L10n.tr("tasbih_live_active", language),
+            goalReachedTitle: L10n.tr("tasbih_live_goal_reached", language)
         )
         
         #if canImport(ActivityKit) && os(iOS)
@@ -192,7 +206,8 @@ final class TasbihLiveActivityManager {
             goalCount: goalCount,
             intervalSeconds: intervalSeconds,
             maxBackgroundDuration: maxBackgroundDuration,
-            maghribDate: maghribDate
+            maghribDate: maghribDate,
+            language: language
         )
         let content = ActivityContent(state: state, staleDate: state.autoStopDate)
         Task { @MainActor in
@@ -220,11 +235,16 @@ final class TasbihLiveActivityManager {
         goalCount: Int,
         intervalSeconds: Double,
         maxBackgroundDuration: TimeInterval,
-        maghribDate: Date?
+        maghribDate: Date?,
+        language: String
     ) -> TasbihActivityAttributes.ContentState {
         let safeGoal = max(1, goalCount)
         let safeInterval = max(0.2, intervalSeconds)
-        let formatted = "\(formatNumber(currentCount)) / \(formatNumber(safeGoal))"
+        let formattedCount = formatNumber(currentCount)
+        let formattedGoalNum = formatNumber(safeGoal)
+        let formattedGoalLabel = String(format: L10n.tr("tasbih_live_goal_fmt", language), formattedGoalNum)
+        let formatted = "\(formattedCount) / \(formattedGoalNum)"
+        let isGoalReached = currentCount >= safeGoal
         
         // Berechne das früheste automatische Ende: 30-Minuten-Limit, Maghrib oder Tagesziel (falls noch unter Tagesziel)
         var earliestStop = now.addingTimeInterval(maxBackgroundDuration)
@@ -259,7 +279,10 @@ final class TasbihLiveActivityManager {
         return TasbihActivityAttributes.ContentState(
             currentCount: currentCount,
             goalCount: safeGoal,
+            formattedCount: formattedCount,
+            formattedGoalLabel: formattedGoalLabel,
             formattedCountAndGoal: formatted,
+            isGoalReached: isGoalReached,
             sessionStartDate: safeSessionStart,
             progressStartDate: progressStart,
             estimatedGoalDate: safeGoalEnd,
