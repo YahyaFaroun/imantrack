@@ -892,6 +892,10 @@ struct DhikrDetailView: View {
         .onReceive(NotificationCenter.default.publisher(for: Notification.Name("MaghribDayResetTriggered"))) { _ in
             handleMaghribReset()
         }
+        .onReceive(NotificationCenter.default.publisher(for: Notification.Name("TasbihLiveActivityStopRequested"))) { notification in
+            let stoppedAt = (notification.userInfo?["stoppedAt"] as? Date) ?? Date()
+            handleLiveActivityStopRequest(stoppedAt: stoppedAt)
+        }
         .sheet(isPresented: $showInfoSheet) {
             TranslationSheet(
                 language: settings.language,
@@ -966,6 +970,50 @@ struct DhikrDetailView: View {
         defaults.removeObject(forKey: "tasbih_bg_interval")
         defaults.removeObject(forKey: "tasbih_bg_target_id")
         defaults.removeObject(forKey: "tasbih_bg_session_count")
+        defaults.removeObject(forKey: "tasbih_bg_stopped_at")
+    }
+    
+    private func syncLiveActivity(isNewStart: Bool) {
+        guard counterState == .running && settings.tasbihAutoCount else { return }
+        let maghrib = solarManager.getMaghribDate(for: Date())
+        let arText = titleArFor(selectedIndex)
+        if isNewStart {
+            TasbihLiveActivityManager.shared.startSession(
+                dhikrTitle: localizedTitle,
+                arabicText: arText,
+                currentCount: getCurrentCount(),
+                goalCount: currentGoal,
+                intervalSeconds: max(0.2, interval),
+                maxBackgroundDuration: maxBackgroundAutoCountDuration,
+                maghribDate: maghrib,
+                language: settings.language
+            )
+        } else {
+            TasbihLiveActivityManager.shared.updateSession(
+                dhikrTitle: localizedTitle,
+                arabicText: arText,
+                currentCount: getCurrentCount(),
+                goalCount: currentGoal,
+                intervalSeconds: max(0.2, interval),
+                maxBackgroundDuration: maxBackgroundAutoCountDuration,
+                maghribDate: maghrib,
+                language: settings.language
+            )
+        }
+    }
+    
+    private func handleLiveActivityStopRequest(stoppedAt: Date) {
+        if let bgStart = backgroundEnteredAt ?? lastTickDate {
+            applyBackgroundCatchUp(
+                bgStart: bgStart,
+                prevTrackingDate: backgroundTrackingDate ?? solarManager.currentTrackingDate,
+                currentInterval: max(0.2, interval),
+                explicitStopDate: stoppedAt
+            )
+        } else {
+            counterState = .paused
+            pauseTimer()
+        }
     }
     
     private func showCaughtUpFeedback(_ count: Int) {
@@ -1005,6 +1053,7 @@ struct DhikrDetailView: View {
         let now = Date()
         lastTickDate = now
         persistBackgroundState(startDate: now)
+        syncLiveActivity(isNewStart: true)
         #if os(iOS) && !SKIP
         UIApplication.shared.isIdleTimerDisabled = true
         #endif
@@ -1016,7 +1065,10 @@ struct DhikrDetailView: View {
                 let tickNow = Date()
                 self.lastTickDate = tickNow
                 self.incrementCount(isAuto: true)
-                self.persistBackgroundState(startDate: tickNow)
+                if self.counterState == .running {
+                    self.persistBackgroundState(startDate: tickNow)
+                    self.syncLiveActivity(isNewStart: false)
+                }
             }
         }
     }
@@ -1026,6 +1078,7 @@ struct DhikrDetailView: View {
         autoTimer = nil
         lastTickDate = nil
         clearPersistedBackgroundState()
+        TasbihLiveActivityManager.shared.endSession()
         #if os(iOS) && !SKIP
         UIApplication.shared.isIdleTimerDisabled = false
         #endif
@@ -1044,6 +1097,8 @@ struct DhikrDetailView: View {
         let savedTrackingTs = defaults.double(forKey: "tasbih_bg_tracking_date")
         let savedInterval = defaults.double(forKey: "tasbih_bg_interval")
         let savedSessionCount = defaults.integer(forKey: "tasbih_bg_session_count")
+        let savedStoppedAtTs = defaults.double(forKey: "tasbih_bg_stopped_at")
+        let explicitStopDate = savedStoppedAtTs > 0 ? Date(timeIntervalSince1970: savedStoppedAtTs) : nil
         
         sessionCount = max(sessionCount, savedSessionCount)
         counterState = .running
@@ -1051,15 +1106,28 @@ struct DhikrDetailView: View {
         let prevTrackingDate = savedTrackingTs > 0 ? Date(timeIntervalSince1970: savedTrackingTs) : nil
         let effectiveInterval = savedInterval > 0 ? savedInterval : max(0.2, interval)
         
-        applyBackgroundCatchUp(bgStart: bgStart, prevTrackingDate: prevTrackingDate, currentInterval: effectiveInterval)
+        applyBackgroundCatchUp(
+            bgStart: bgStart,
+            prevTrackingDate: prevTrackingDate,
+            currentInterval: effectiveInterval,
+            explicitStopDate: explicitStopDate
+        )
     }
     
-    private func applyBackgroundCatchUp(bgStart: Date, prevTrackingDate: Date?, currentInterval: TimeInterval) {
+    private func applyBackgroundCatchUp(
+        bgStart: Date,
+        prevTrackingDate: Date?,
+        currentInterval: TimeInterval,
+        explicitStopDate: Date? = nil
+    ) {
         backgroundEnteredAt = nil
         backgroundTrackingDate = nil
+        let savedStoppedTs = UserDefaults.standard.double(forKey: "tasbih_bg_stopped_at")
+        let lockScreenStopDate = explicitStopDate ?? (savedStoppedTs > 0 ? Date(timeIntervalSince1970: savedStoppedTs) : nil)
+        let wasStoppedFromLockScreen = (lockScreenStopDate != nil)
         clearPersistedBackgroundState()
         
-        let now = Date()
+        let now = lockScreenStopDate ?? Date()
         solarManager.checkMaghribCountdownAndTransitions()
         
         // 1. Maghrib-Übergang prüfen: Wurde das Display VOR Maghrib gesperrt und NACH Maghrib entsperrt?
@@ -1074,7 +1142,8 @@ struct DhikrDetailView: View {
                 dayEndBoundary = Calendar.current.date(byAdding: .day, value: 1, to: Calendar.current.startOfDay(for: prevDate)) ?? now
             }
             
-            let elapsedBeforeMaghrib = min(max(0, dayEndBoundary.timeIntervalSince(bgStart)), maxBackgroundAutoCountDuration)
+            let effectiveBoundary = min(now, dayEndBoundary)
+            let elapsedBeforeMaghrib = min(max(0, effectiveBoundary.timeIntervalSince(bgStart)), maxBackgroundAutoCountDuration)
             let preMaghribTicks = Int(elapsedBeforeMaghrib / max(0.2, currentInterval))
             if preMaghribTicks > 0 {
                 // Zählungen vor Maghrib exakt auf den alten Tag buchen!
@@ -1092,13 +1161,18 @@ struct DhikrDetailView: View {
         // 2. Normaler Fall (gleicher islamischer Tag)
         let elapsed = max(0, now.timeIntervalSince(bgStart))
         let effectiveElapsed = min(elapsed, maxBackgroundAutoCountDuration)
-        let missedTicks = Int(effectiveElapsed / max(0.2, currentInterval))
+        var missedTicks = Int(effectiveElapsed / max(0.2, currentInterval))
+        let previousCount = getCurrentCount()
+        let goal = currentGoal
+        var reachedDailyGoal = false
+        
+        // Wenn unterhalb des Tagesziels gestartet wurde, endet die Live Activity beim Erreichen des Tagesziels
+        if previousCount < goal && (previousCount + missedTicks) >= goal {
+            reachedDailyGoal = true
+        }
         
         if missedTicks > 0 {
             let record = todayRecord
-            let previousCount = getCurrentCount()
-            let goal = currentGoal
-            
             addTicks(missedTicks, to: record)
             sessionCount += missedTicks
             try? modelContext.save()
@@ -1119,10 +1193,13 @@ struct DhikrDetailView: View {
             }
         }
         
-        // Nach 30 Minuten durchgehender Sperrzeit automatisch pausieren (Auto-Stopp), sonst nahtlos weiterzählen
-        if elapsed >= maxBackgroundAutoCountDuration {
+        // Bei Stopp über Sperrbildschirm, nach 30 Minuten Sperrzeit oder bei Erreichen des Tagesziels Live Activity beenden
+        if wasStoppedFromLockScreen || elapsed >= maxBackgroundAutoCountDuration {
             counterState = .paused
             pauseTimer()
+        } else if reachedDailyGoal {
+            TasbihLiveActivityManager.shared.endSession()
+            startTimer()
         } else {
             startTimer()
         }
@@ -1412,6 +1489,8 @@ struct DhikrDetailView: View {
         if getCurrentCount() >= currentGoal {
             AdhkarReminderManager.shared.scheduleReminders(container: modelContext.container)
             if getCurrentCount() == currentGoal {
+                // Live Activity endet beim Erreichen des Tagesziels
+                TasbihLiveActivityManager.shared.endSession()
                 withAnimation {
                     showMashaAllah = true
                 }

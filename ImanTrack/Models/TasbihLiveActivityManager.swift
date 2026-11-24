@@ -1,0 +1,278 @@
+import Foundation
+import SwiftUI
+#if canImport(ActivityKit)
+import ActivityKit
+#endif
+import AppIntents
+
+public struct TasbihActivityAttributes: ActivityAttributes {
+    public struct ContentState: Codable, Hashable {
+        public var currentCount: Int
+        public var goalCount: Int
+        public var formattedCountAndGoal: String
+        public var sessionStartDate: Date
+        public var progressStartDate: Date
+        public var estimatedGoalDate: Date
+        public var autoStopDate: Date
+        public var intervalSeconds: Double
+        
+        public init(
+            currentCount: Int,
+            goalCount: Int,
+            formattedCountAndGoal: String,
+            sessionStartDate: Date,
+            progressStartDate: Date,
+            estimatedGoalDate: Date,
+            autoStopDate: Date,
+            intervalSeconds: Double
+        ) {
+            self.currentCount = currentCount
+            self.goalCount = goalCount
+            self.formattedCountAndGoal = formattedCountAndGoal
+            self.sessionStartDate = sessionStartDate
+            self.progressStartDate = progressStartDate
+            self.estimatedGoalDate = estimatedGoalDate
+            self.autoStopDate = autoStopDate
+            self.intervalSeconds = intervalSeconds
+        }
+    }
+    
+    public var dhikrTitle: String
+    public var arabicText: String
+    public var stopButtonTitle: String
+    public var activeStatusTitle: String
+    
+    public init(
+        dhikrTitle: String,
+        arabicText: String,
+        stopButtonTitle: String,
+        activeStatusTitle: String
+    ) {
+        self.dhikrTitle = dhikrTitle
+        self.arabicText = arabicText
+        self.stopButtonTitle = stopButtonTitle
+        self.activeStatusTitle = activeStatusTitle
+    }
+}
+
+public struct StopTasbihLiveActivityIntent: LiveActivityIntent {
+    public static var title: LocalizedStringResource = "Stop Tasbih Auto-Counter"
+    public static var description = IntentDescription("Stops the running Tasbih auto-counter and saves the exact count.")
+    public static var openAppWhenRun: Bool = false
+    
+    public init() {}
+    
+    @MainActor
+    public func perform() async throws -> some IntentResult {
+        let now = Date()
+        let defaults = UserDefaults.standard
+        if defaults.bool(forKey: "tasbih_bg_active") {
+            defaults.set(now.timeIntervalSince1970, forKey: "tasbih_bg_stopped_at")
+        }
+        NotificationCenter.default.post(
+            name: Notification.Name("TasbihLiveActivityStopRequested"),
+            object: nil,
+            userInfo: ["stoppedAt": now]
+        )
+        #if canImport(ActivityKit) && os(iOS)
+        for activity in Activity<TasbihActivityAttributes>.activities {
+            await activity.end(nil, dismissalPolicy: .immediate)
+        }
+        #endif
+        return .result()
+    }
+}
+
+@MainActor
+final class TasbihLiveActivityManager {
+    static let shared = TasbihLiveActivityManager()
+    
+    private var sessionStartDate: Date? = nil
+    private var currentDhikrTitle: String? = nil
+    
+    private init() {}
+    
+    private func formatNumber(_ num: Int) -> String {
+        let formatter = NumberFormatter()
+        formatter.numberStyle = .decimal
+        formatter.groupingSeparator = "."
+        return formatter.string(from: NSNumber(value: num)) ?? "\(num)"
+    }
+    
+    func startSession(
+        dhikrTitle: String,
+        arabicText: String,
+        currentCount: Int,
+        goalCount: Int,
+        intervalSeconds: Double,
+        maxBackgroundDuration: TimeInterval,
+        maghribDate: Date?,
+        language: String
+    ) {
+        let now = Date()
+        self.sessionStartDate = now
+        self.currentDhikrTitle = dhikrTitle
+        
+        let state = makeContentState(
+            now: now,
+            sessionStart: now,
+            currentCount: currentCount,
+            goalCount: goalCount,
+            intervalSeconds: intervalSeconds,
+            maxBackgroundDuration: maxBackgroundDuration,
+            maghribDate: maghribDate
+        )
+        
+        let attributes = TasbihActivityAttributes(
+            dhikrTitle: dhikrTitle,
+            arabicText: arabicText,
+            stopButtonTitle: L10n.tr("tasbih_live_stop", language),
+            activeStatusTitle: L10n.tr("tasbih_live_active", language)
+        )
+        
+        #if canImport(ActivityKit) && os(iOS)
+        guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
+        Task { @MainActor in
+            for existing in Activity<TasbihActivityAttributes>.activities {
+                await existing.end(nil, dismissalPolicy: .immediate)
+            }
+            let content = ActivityContent(state: state, staleDate: state.autoStopDate)
+            do {
+                _ = try Activity<TasbihActivityAttributes>.request(
+                    attributes: attributes,
+                    content: content,
+                    pushType: nil
+                )
+            } catch {
+                print("[TasbihLiveActivity] Failed to start Live Activity: \(error)")
+            }
+        }
+        #endif
+    }
+    
+    func updateSession(
+        dhikrTitle: String,
+        arabicText: String,
+        currentCount: Int,
+        goalCount: Int,
+        intervalSeconds: Double,
+        maxBackgroundDuration: TimeInterval,
+        maghribDate: Date?,
+        language: String
+    ) {
+        #if canImport(ActivityKit) && os(iOS)
+        guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
+        let activities = Activity<TasbihActivityAttributes>.activities
+        guard let active = activities.first else {
+            startSession(
+                dhikrTitle: dhikrTitle,
+                arabicText: arabicText,
+                currentCount: currentCount,
+                goalCount: goalCount,
+                intervalSeconds: intervalSeconds,
+                maxBackgroundDuration: maxBackgroundDuration,
+                maghribDate: maghribDate,
+                language: language
+            )
+            return
+        }
+        
+        if currentDhikrTitle != nil && currentDhikrTitle != dhikrTitle {
+            startSession(
+                dhikrTitle: dhikrTitle,
+                arabicText: arabicText,
+                currentCount: currentCount,
+                goalCount: goalCount,
+                intervalSeconds: intervalSeconds,
+                maxBackgroundDuration: maxBackgroundDuration,
+                maghribDate: maghribDate,
+                language: language
+            )
+            return
+        }
+        
+        let now = Date()
+        let sessStart = self.sessionStartDate ?? now
+        let state = makeContentState(
+            now: now,
+            sessionStart: sessStart,
+            currentCount: currentCount,
+            goalCount: goalCount,
+            intervalSeconds: intervalSeconds,
+            maxBackgroundDuration: maxBackgroundDuration,
+            maghribDate: maghribDate
+        )
+        let content = ActivityContent(state: state, staleDate: state.autoStopDate)
+        Task { @MainActor in
+            await active.update(content)
+        }
+        #endif
+    }
+    
+    func endSession() {
+        self.sessionStartDate = nil
+        self.currentDhikrTitle = nil
+        #if canImport(ActivityKit) && os(iOS)
+        Task { @MainActor in
+            for activity in Activity<TasbihActivityAttributes>.activities {
+                await activity.end(nil, dismissalPolicy: .immediate)
+            }
+        }
+        #endif
+    }
+    
+    private func makeContentState(
+        now: Date,
+        sessionStart: Date,
+        currentCount: Int,
+        goalCount: Int,
+        intervalSeconds: Double,
+        maxBackgroundDuration: TimeInterval,
+        maghribDate: Date?
+    ) -> TasbihActivityAttributes.ContentState {
+        let safeGoal = max(1, goalCount)
+        let safeInterval = max(0.2, intervalSeconds)
+        let formatted = "\(formatNumber(currentCount)) / \(formatNumber(safeGoal))"
+        
+        // Berechne das früheste automatische Ende: 30-Minuten-Limit, Maghrib oder Tagesziel (falls noch unter Tagesziel)
+        var earliestStop = now.addingTimeInterval(maxBackgroundDuration)
+        if let maghrib = maghribDate, maghrib > now, maghrib < earliestStop {
+            earliestStop = maghrib
+        }
+        
+        let progressStart: Date
+        let estimatedGoalEnd: Date
+        
+        if currentCount < safeGoal {
+            let remainingTicks = safeGoal - currentCount
+            let secondsToGoal = Double(remainingTicks) * safeInterval
+            let goalDate = now.addingTimeInterval(secondsToGoal)
+            if goalDate < earliestStop {
+                earliestStop = goalDate
+            }
+            // Virtueller 0%-Startzeitpunkt, damit ProgressView(timerInterval:) exakt beim aktuellen Prozentsatz (currentCount / safeGoal) startet und live bis 100% wächst
+            let elapsedVirtualSeconds = Double(currentCount) * safeInterval
+            progressStart = now.addingTimeInterval(-elapsedVirtualSeconds)
+            estimatedGoalEnd = goalDate
+        } else {
+            // Tagesziel bereits erreicht -> Fortschrittsbalken läuft über das verbleibende Sitzungsfenster
+            progressStart = sessionStart
+            estimatedGoalEnd = max(now.addingTimeInterval(60), earliestStop)
+        }
+        
+        let safeSessionStart = min(sessionStart, now)
+        let safeAutoStop = max(now.addingTimeInterval(1), earliestStop)
+        let safeGoalEnd = max(progressStart.addingTimeInterval(1), estimatedGoalEnd)
+        
+        return TasbihActivityAttributes.ContentState(
+            currentCount: currentCount,
+            goalCount: safeGoal,
+            formattedCountAndGoal: formatted,
+            sessionStartDate: safeSessionStart,
+            progressStartDate: progressStart,
+            estimatedGoalDate: safeGoalEnd,
+            autoStopDate: safeAutoStop,
+            intervalSeconds: safeInterval
+        )
+    }
+}

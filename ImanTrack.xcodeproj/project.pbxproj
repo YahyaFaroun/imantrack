@@ -6,6 +6,12 @@
 	objectVersion = 77;
 	objects = {
 
+/* Begin PBXBuildFile section */
+		B1EE49EB2F976E860079F465 /* ImanTrackWidgets.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = B1EE49E02F976E860079F465 /* ImanTrackWidgets.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		B1EE49EE2F976E860079F465 /* WidgetKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = B1EE49EF2F976E860079F465 /* WidgetKit.framework */; };
+		B1EE49F02F976E860079F465 /* SwiftUI.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = B1EE49F12F976E860079F465 /* SwiftUI.framework */; };
+/* End PBXBuildFile section */
+
 /* Begin PBXContainerItemProxy section */
 		B1EE49BF2F976E860079F465 /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
@@ -21,12 +27,36 @@
 			remoteGlobalIDString = B1EE49AE2F976E840079F465;
 			remoteInfo = ImanTrack;
 		};
+		B1EE49E92F976E860079F465 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = B1EE49A72F976E840079F465 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = B1EE49E22F976E860079F465;
+			remoteInfo = ImanTrackWidgets;
+		};
 /* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		B1EE49EC2F976E860079F465 /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				B1EE49EB2F976E860079F465 /* ImanTrackWidgets.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
 		B1EE49AF2F976E840079F465 /* ImanTrack.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = ImanTrack.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		B1EE49BE2F976E860079F465 /* ImanTrackTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = ImanTrackTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		B1EE49C82F976E860079F465 /* ImanTrackUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = ImanTrackUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		B1EE49E02F976E860079F465 /* ImanTrackWidgets.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = ImanTrackWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		B1EE49EF2F976E860079F465 /* WidgetKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = WidgetKit.framework; path = System/Library/Frameworks/WidgetKit.framework; sourceTree = SDKROOT; };
+		B1EE49F12F976E860079F465 /* SwiftUI.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = SwiftUI.framework; path = System/Library/Frameworks/SwiftUI.framework; sourceTree = SDKROOT; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -43,6 +73,11 @@
 		B1EE49CB2F976E860079F465 /* ImanTrackUITests */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			path = ImanTrackUITests;
+			sourceTree = "<group>";
+		};
+		B1EE49E12F976E860079F465 /* ImanTrackWidgets */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = ImanTrackWidgets;
 			sourceTree = "<group>";
 		};
 /* End PBXFileSystemSynchronizedRootGroup section */
@@ -69,6 +104,15 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		B1EE49E42F976E860079F465 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				B1EE49EE2F976E860079F465 /* WidgetKit.framework in Frameworks */,
+				B1EE49F02F976E860079F465 /* SwiftUI.framework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -76,8 +120,10 @@
 			isa = PBXGroup;
 			children = (
 				B1EE49B12F976E840079F465 /* ImanTrack */,
+				B1EE49E12F976E860079F465 /* ImanTrackWidgets */,
 				B1EE49C12F976E860079F465 /* ImanTrackTests */,
 				B1EE49CB2F976E860079F465 /* ImanTrackUITests */,
+				B1EE49F22F976E860079F465 /* Frameworks */,
 				B1EE49B02F976E840079F465 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -88,8 +134,18 @@
 				B1EE49AF2F976E840079F465 /* ImanTrack.app */,
 				B1EE49BE2F976E860079F465 /* ImanTrackTests.xctest */,
 				B1EE49C82F976E860079F465 /* ImanTrackUITests.xctest */,
+				B1EE49E02F976E860079F465 /* ImanTrackWidgets.appex */,
 			);
 			name = Products;
+			sourceTree = "<group>";
+		};
+		B1EE49F22F976E860079F465 /* Frameworks */ = {
+			isa = PBXGroup;
+			children = (
+				B1EE49EF2F976E860079F465 /* WidgetKit.framework */,
+				B1EE49F12F976E860079F465 /* SwiftUI.framework */,
+			);
+			name = Frameworks;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -102,10 +158,12 @@
 				B1EE49AB2F976E840079F465 /* Sources */,
 				B1EE49AC2F976E840079F465 /* Frameworks */,
 				B1EE49AD2F976E840079F465 /* Resources */,
+				B1EE49EC2F976E860079F465 /* Embed Foundation Extensions */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				B1EE49EA2F976E860079F465 /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
 				B1EE49B12F976E840079F465 /* ImanTrack */,
@@ -116,6 +174,28 @@
 			productName = ImanTrack;
 			productReference = B1EE49AF2F976E840079F465 /* ImanTrack.app */;
 			productType = "com.apple.product-type.application";
+		};
+		B1EE49E22F976E860079F465 /* ImanTrackWidgets */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = B1EE49E82F976E860079F465 /* Build configuration list for PBXNativeTarget "ImanTrackWidgets" */;
+			buildPhases = (
+				B1EE49E32F976E860079F465 /* Sources */,
+				B1EE49E42F976E860079F465 /* Frameworks */,
+				B1EE49E52F976E860079F465 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				B1EE49E12F976E860079F465 /* ImanTrackWidgets */,
+			);
+			name = ImanTrackWidgets;
+			packageProductDependencies = (
+			);
+			productName = ImanTrackWidgets;
+			productReference = B1EE49E02F976E860079F465 /* ImanTrackWidgets.appex */;
+			productType = "com.apple.product-type.app-extension";
 		};
 		B1EE49BD2F976E860079F465 /* ImanTrackTests */ = {
 			isa = PBXNativeTarget;
@@ -184,6 +264,9 @@
 						CreatedOnToolsVersion = 26.4.1;
 						TestTargetID = B1EE49AE2F976E840079F465;
 					};
+					B1EE49E22F976E860079F465 = {
+						CreatedOnToolsVersion = 26.4.1;
+					};
 				};
 			};
 			buildConfigurationList = B1EE49AA2F976E840079F465 /* Build configuration list for PBXProject "ImanTrack" */;
@@ -220,6 +303,7 @@
 			projectRoot = "";
 			targets = (
 				B1EE49AE2F976E840079F465 /* ImanTrack */,
+				B1EE49E22F976E860079F465 /* ImanTrackWidgets */,
 				B1EE49BD2F976E860079F465 /* ImanTrackTests */,
 				B1EE49C72F976E860079F465 /* ImanTrackUITests */,
 			);
@@ -242,6 +326,13 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		B1EE49C62F976E860079F465 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		B1EE49E52F976E860079F465 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -272,6 +363,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		B1EE49E32F976E860079F465 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -284,6 +382,11 @@
 			isa = PBXTargetDependency;
 			target = B1EE49AE2F976E840079F465 /* ImanTrack */;
 			targetProxy = B1EE49C92F976E860079F465 /* PBXContainerItemProxy */;
+		};
+		B1EE49EA2F976E860079F465 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = B1EE49E22F976E860079F465 /* ImanTrackWidgets */;
+			targetProxy = B1EE49E92F976E860079F465 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -425,6 +528,7 @@
 				INFOPLIST_FILE = Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = ImanTrack;
 				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "We use your approximate location to calculate the exact sunset (Maghrib) time, allowing your daily counter to reset aligned with the Sunnah.";
+				INFOPLIST_KEY_NSSupportsLiveActivities = YES;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
@@ -462,6 +566,7 @@
 				INFOPLIST_FILE = Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = ImanTrack;
 				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "We use your approximate location to calculate the exact sunset (Maghrib) time, allowing your daily counter to reset aligned with the Sunnah.";
+				INFOPLIST_KEY_NSSupportsLiveActivities = YES;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
@@ -569,6 +674,66 @@
 			};
 			name = Release;
 		};
+		B1EE49E62F976E860079F465 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 22;
+				DEVELOPMENT_TEAM = MKRGR7XP74;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "ImanTrackWidgets-Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = ImanTrackWidgets;
+				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				IPHONEOS_DEPLOYMENT_TARGET = 18.6;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 3.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.yahyafaroun.ImanTrack.Widgets;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		B1EE49E72F976E860079F465 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 22;
+				DEVELOPMENT_TEAM = MKRGR7XP74;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "ImanTrackWidgets-Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = ImanTrackWidgets;
+				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				IPHONEOS_DEPLOYMENT_TARGET = 18.6;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 3.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.yahyafaroun.ImanTrack.Widgets;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -586,6 +751,15 @@
 			buildConfigurations = (
 				B1EE49D32F976E860079F465 /* Debug */,
 				B1EE49D42F976E860079F465 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		B1EE49E82F976E860079F465 /* Build configuration list for PBXNativeTarget "ImanTrackWidgets" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				B1EE49E62F976E860079F465 /* Debug */,
+				B1EE49E72F976E860079F465 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
