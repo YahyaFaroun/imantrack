@@ -1,8 +1,12 @@
 import SwiftUI
 import SwiftData
+#if canImport(ActivityKit)
+import ActivityKit
+#endif
 
 struct TasbihSettingsView: View {
     @Environment(\.modelContext) private var modelContext
+    @Environment(\.scenePhase) private var scenePhase
     @Query private var settingsList: [UserSettings]
     @Query(sort: \CustomTasbih.createdAt, order: .forward) private var customTasbihs: [CustomTasbih]
     
@@ -15,6 +19,8 @@ struct TasbihSettingsView: View {
     
     @State private var tasbihAutoCount: Bool = true
     @State private var tasbihVibrationEnabled: Bool = true
+    @State private var tasbihVibrationStrength: Int = 0
+    @State private var areLiveActivitiesEnabled: Bool = true
     
     @State private var istighfarEnabled: Bool = true
     @State private var istighfarGoal: Int = 1000
@@ -57,6 +63,64 @@ struct TasbihSettingsView: View {
             Section {
                 Toggle(L10n.tr("vibration_feedback", language), isOn: $tasbihVibrationEnabled)
                     .onChange(of: tasbihVibrationEnabled) { _, _ in saveSettings() }
+                
+                if tasbihVibrationEnabled {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(L10n.tr("vibration_strength", language))
+                            .font(.subheadline)
+                            .foregroundColor(.secondary)
+                        Picker(L10n.tr("vibration_strength", language), selection: $tasbihVibrationStrength) {
+                            Text(L10n.tr("vibration_standard", language)).tag(0)
+                            Text(L10n.tr("vibration_strong", language)).tag(1)
+                            Text(L10n.tr("vibration_extra_strong", language)).tag(2)
+                        }
+                        .pickerStyle(.segmented)
+                        .onChange(of: tasbihVibrationStrength) { _, newValue in
+                            saveSettings()
+                            #if os(iOS) && !SKIP
+                            VibrationHelper.triggerCountHaptic(strength: newValue, isAuto: false)
+                            #endif
+                        }
+                    }
+                    .padding(.vertical, 4)
+                }
+            }
+            
+            Section(header: Text(L10n.tr("tasbih_live_activities_header", language))) {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        Text(L10n.tr("tasbih_live_activities_header", language))
+                            .font(.body)
+                            .foregroundColor(.primary)
+                        Spacer()
+                        Text(L10n.tr(areLiveActivitiesEnabled ? "tasbih_live_activities_status_enabled" : "tasbih_live_activities_status_disabled", language))
+                            .font(.subheadline)
+                            .foregroundColor(areLiveActivitiesEnabled ? Theme.islamicGreen : .secondary)
+                    }
+                    
+                    Text(L10n.tr(areLiveActivitiesEnabled ? "tasbih_live_activities_enabled_desc" : "tasbih_live_activities_disabled_desc", language))
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(.vertical, 4)
+                
+                Button(action: {
+                    #if os(iOS) && !SKIP
+                    if let url = URL(string: UIApplication.openSettingsURLString) {
+                        UIApplication.shared.open(url)
+                    }
+                    #endif
+                }) {
+                    HStack {
+                        Text(L10n.tr("tasbih_live_activities_open_settings", language))
+                            .foregroundColor(Theme.islamicGreen)
+                        Spacer()
+                        Image(systemName: "arrow.up.forward.app")
+                            .font(.footnote)
+                            .foregroundColor(.secondary)
+                    }
+                }
             }
             
             Section(header: Text(L10n.tr("versions", language))) {
@@ -183,9 +247,11 @@ struct TasbihSettingsView: View {
         .navigationTitle(L10n.tr("tasbih_sec", language))
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {
+            refreshLiveActivitiesStatus()
             if let s = settingsList.first {
                 tasbihAutoCount = s.tasbihAutoCount
                 tasbihVibrationEnabled = s.tasbihVibrationEnabled
+                tasbihVibrationStrength = s.tasbihVibrationStrength
                 
                 istighfarEnabled = s.istighfarEnabled
                 istighfarGoal = s.istighfarGoal
@@ -208,6 +274,16 @@ struct TasbihSettingsView: View {
                 laIlahaIllallahGoal = (s.laIlahaIllallahGoal == 0 || s.laIlahaIllallahGoal == 500) ? 100 : s.laIlahaIllallahGoal
             }
         }
+        .onChange(of: scenePhase) { _, newPhase in
+            if newPhase == .active {
+                refreshLiveActivitiesStatus()
+            }
+        }
+        #if os(iOS) && !SKIP
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in
+            refreshLiveActivitiesStatus()
+        }
+        #endif
         .sheet(isPresented: $showAddCustomDhikr) {
             NavigationStack {
                 Form {
@@ -250,6 +326,14 @@ struct TasbihSettingsView: View {
         }
     }
     
+    private func refreshLiveActivitiesStatus() {
+        #if canImport(ActivityKit) && os(iOS)
+        areLiveActivitiesEnabled = ActivityAuthorizationInfo().areActivitiesEnabled
+        #else
+        areLiveActivitiesEnabled = false
+        #endif
+    }
+    
     private func saveCustomTasbih() {
         let trimmedTitle = newDhikrTitle.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedTitle.isEmpty else { return }
@@ -288,6 +372,7 @@ struct TasbihSettingsView: View {
         
         s.tasbihAutoCount = tasbihAutoCount
         s.tasbihVibrationEnabled = tasbihVibrationEnabled
+        s.tasbihVibrationStrength = tasbihVibrationStrength
         
         s.istighfarEnabled = istighfarEnabled
         s.istighfarGoal = istighfarGoal
