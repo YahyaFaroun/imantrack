@@ -976,11 +976,9 @@ struct DhikrDetailView: View {
     private func syncLiveActivity(isNewStart: Bool) {
         guard counterState == .running && settings.tasbihAutoCount else { return }
         let maghrib = solarManager.getMaghribDate(for: Date())
-        let arText = titleArFor(selectedIndex)
         if isNewStart {
             TasbihLiveActivityManager.shared.startSession(
                 dhikrTitle: localizedTitle,
-                arabicText: arText,
                 currentCount: getCurrentCount(),
                 goalCount: currentGoal,
                 intervalSeconds: max(0.2, interval),
@@ -991,7 +989,6 @@ struct DhikrDetailView: View {
         } else {
             TasbihLiveActivityManager.shared.updateSession(
                 dhikrTitle: localizedTitle,
-                arabicText: arText,
                 currentCount: getCurrentCount(),
                 goalCount: currentGoal,
                 intervalSeconds: max(0.2, interval),

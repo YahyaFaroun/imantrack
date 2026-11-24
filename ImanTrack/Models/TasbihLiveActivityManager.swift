@@ -38,18 +38,15 @@ public struct TasbihActivityAttributes: ActivityAttributes {
     }
     
     public var dhikrTitle: String
-    public var arabicText: String
     public var stopButtonTitle: String
     public var activeStatusTitle: String
     
     public init(
         dhikrTitle: String,
-        arabicText: String,
         stopButtonTitle: String,
         activeStatusTitle: String
     ) {
         self.dhikrTitle = dhikrTitle
-        self.arabicText = arabicText
         self.stopButtonTitle = stopButtonTitle
         self.activeStatusTitle = activeStatusTitle
     }
@@ -101,7 +98,6 @@ final class TasbihLiveActivityManager {
     
     func startSession(
         dhikrTitle: String,
-        arabicText: String,
         currentCount: Int,
         goalCount: Int,
         intervalSeconds: Double,
@@ -125,7 +121,6 @@ final class TasbihLiveActivityManager {
         
         let attributes = TasbihActivityAttributes(
             dhikrTitle: dhikrTitle,
-            arabicText: arabicText,
             stopButtonTitle: L10n.tr("tasbih_live_stop", language),
             activeStatusTitle: L10n.tr("tasbih_live_active", language)
         )
@@ -152,7 +147,6 @@ final class TasbihLiveActivityManager {
     
     func updateSession(
         dhikrTitle: String,
-        arabicText: String,
         currentCount: Int,
         goalCount: Int,
         intervalSeconds: Double,
@@ -166,7 +160,6 @@ final class TasbihLiveActivityManager {
         guard let active = activities.first else {
             startSession(
                 dhikrTitle: dhikrTitle,
-                arabicText: arabicText,
                 currentCount: currentCount,
                 goalCount: goalCount,
                 intervalSeconds: intervalSeconds,
@@ -180,7 +173,6 @@ final class TasbihLiveActivityManager {
         if currentDhikrTitle != nil && currentDhikrTitle != dhikrTitle {
             startSession(
                 dhikrTitle: dhikrTitle,
-                arabicText: arabicText,
                 currentCount: currentCount,
                 goalCount: goalCount,
                 intervalSeconds: intervalSeconds,
