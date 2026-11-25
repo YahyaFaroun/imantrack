@@ -141,19 +141,6 @@ final class TasbihLiveActivityManager {
         
         #if canImport(ActivityKit) && os(iOS)
         guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
-        
-        // Falls bereits eine aktive Live Activity für denselben Dhikr läuft (z. B. nach Entsperren und Weiterzählen),
-        // aktualisieren wir diese nahtlos per .update(), statt sie im Vordergrund zu beenden und neu anzufordern!
-        let existingActivities = Activity<TasbihActivityAttributes>.activities
-        if let active = existingActivities.first(where: { $0.activityState == .active || $0.activityState == .stale }),
-           active.attributes.dhikrTitle == dhikrTitle {
-            let content = ActivityContent(state: state, staleDate: state.autoStopDate)
-            Task { @MainActor in
-                await active.update(content)
-            }
-            return
-        }
-        
         Task { @MainActor in
             for existing in Activity<TasbihActivityAttributes>.activities {
                 await existing.end(nil, dismissalPolicy: .immediate)
@@ -184,7 +171,7 @@ final class TasbihLiveActivityManager {
         #if canImport(ActivityKit) && os(iOS)
         guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
         let activities = Activity<TasbihActivityAttributes>.activities
-        guard let active = activities.first(where: { $0.activityState == .active || $0.activityState == .stale }) else {
+        guard let active = activities.first else {
             startSession(
                 dhikrTitle: dhikrTitle,
                 currentCount: currentCount,
@@ -259,7 +246,7 @@ final class TasbihLiveActivityManager {
         let formatted = "\(formattedCount) / \(formattedGoalNum)"
         let isGoalReached = currentCount >= safeGoal
         
-        // Berechne das früheste automatische Ende: 30-Minuten-Limit oder Maghrib
+        // Berechne das früheste automatische Ende: 30-Minuten-Limit, Maghrib oder Tagesziel (falls noch unter Tagesziel)
         var earliestStop = now.addingTimeInterval(maxBackgroundDuration)
         if let maghrib = maghribDate, maghrib > now, maghrib < earliestStop {
             earliestStop = maghrib
@@ -272,6 +259,9 @@ final class TasbihLiveActivityManager {
             let remainingTicks = safeGoal - currentCount
             let secondsToGoal = Double(remainingTicks) * safeInterval
             let goalDate = now.addingTimeInterval(secondsToGoal)
+            if goalDate < earliestStop {
+                earliestStop = goalDate
+            }
             // Virtueller 0%-Startzeitpunkt, damit ProgressView(timerInterval:) exakt beim aktuellen Prozentsatz (currentCount / safeGoal) startet und live bis 100% wächst
             let elapsedVirtualSeconds = Double(currentCount) * safeInterval
             progressStart = now.addingTimeInterval(-elapsedVirtualSeconds)
