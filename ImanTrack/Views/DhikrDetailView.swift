@@ -1,5 +1,87 @@
 import SwiftUI
 import SwiftData
+#if os(iOS) && !SKIP
+import Darwin
+import notify
+#endif
+
+#if os(iOS) && !SKIP
+@MainActor
+private final class DeviceLockMonitor {
+    static let shared = DeviceLockMonitor()
+    
+    private(set) var isDeviceLocked: Bool = false
+    private(set) var lastLockedAt: Date? = nil
+    private var lockStateNotifyToken: Int32 = 0
+    private var isRegistered: Bool = false
+    
+    private init() {
+        registerIfNeeded()
+    }
+    
+    private func registerIfNeeded() {
+        guard !isRegistered else { return }
+        isRegistered = true
+        let status = notify_register_dispatch(
+            "com.apple.springboard.lockstate",
+            &lockStateNotifyToken,
+            DispatchQueue.main
+        ) { [weak self] (token: Int32) in
+            var state: UInt64 = 0
+            notify_get_state(token, &state)
+            MainActor.assumeIsolated {
+                let locked = (state != 0)
+                self?.isDeviceLocked = locked
+                if locked {
+                    self?.lastLockedAt = Date()
+                    NotificationCenter.default.post(name: Notification.Name("ImanTrackDeviceDidLock"), object: nil)
+                }
+            }
+        }
+        if status == UInt32(NOTIFY_STATUS_OK) {
+            var initialState: UInt64 = 0
+            notify_get_state(lockStateNotifyToken, &initialState)
+            isDeviceLocked = (initialState != 0)
+        }
+    }
+    
+    func refreshLockStateSynchronously() -> Bool {
+        if isRegistered {
+            var state: UInt64 = 0
+            if notify_get_state(lockStateNotifyToken, &state) == UInt32(NOTIFY_STATUS_OK) {
+                let locked = (state != 0)
+                if locked && !isDeviceLocked {
+                    lastLockedAt = Date()
+                }
+                isDeviceLocked = locked
+                if locked { return true }
+            }
+        }
+        if !UIApplication.shared.isProtectedDataAvailable {
+            if !isDeviceLocked {
+                lastLockedAt = Date()
+            }
+            isDeviceLocked = true
+            return true
+        }
+        return isDeviceLocked
+    }
+    
+    func markProtectedDataUnavailable() {
+        isDeviceLocked = true
+        lastLockedAt = Date()
+    }
+    
+    func markProtectedDataAvailable() {
+        var state: UInt64 = 0
+        if isRegistered && notify_get_state(lockStateNotifyToken, &state) == UInt32(NOTIFY_STATUS_OK) {
+            isDeviceLocked = (state != 0)
+        } else {
+            isDeviceLocked = false
+        }
+    }
+}
+#endif
 
 struct DhikrDetailView: View {
     @Environment(\.modelContext) var modelContext
@@ -54,6 +136,8 @@ struct DhikrDetailView: View {
     @State private var lastTickDate: Date? = nil
     @State private var backgroundEnteredAt: Date? = nil
     @State private var backgroundTrackingDate: Date? = nil
+    @State private var didLockScreenWhileRunning: Bool = false
+    @State private var pendingLockCheckWorkItem: DispatchWorkItem? = nil
     @State private var caughtUpCountBadge: Int? = nil
     private let maxBackgroundAutoCountDuration: TimeInterval = 30 * 60 // Max. 30 Minuten Auto-Stopp bei gesperrtem Display
     @FocusState var isTextFieldFocused: Bool
@@ -849,6 +933,9 @@ struct DhikrDetailView: View {
             }
         }
         .onAppear {
+            #if os(iOS) && !SKIP
+            _ = DeviceLockMonitor.shared
+            #endif
             if type == .istighfar {
                 let active = activeIstighfarCases
                 if let savedVersion = IstighfarForm(rawValue: settings.istighfarVersion),
@@ -869,11 +956,14 @@ struct DhikrDetailView: View {
             restorePersistedBackgroundSessionIfNeeded()
         }
         .onDisappear {
+            pendingLockCheckWorkItem?.cancel()
+            pendingLockCheckWorkItem = nil
             if scenePhase == .active {
                 pauseTimer()
                 clearPersistedBackgroundState()
                 backgroundEnteredAt = nil
                 backgroundTrackingDate = nil
+                didLockScreenWhileRunning = false
                 lastTickDate = nil
                 counterState = .idle
                 sessionCount = 0
@@ -886,6 +976,18 @@ struct DhikrDetailView: View {
         .onChange(of: scenePhase) { _, newPhase in
             handleScenePhaseChange(newPhase)
         }
+        #if os(iOS) && !SKIP
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.protectedDataWillBecomeUnavailableNotification)) { _ in
+            DeviceLockMonitor.shared.markProtectedDataUnavailable()
+            handleDeviceLockedWhileRunning()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.protectedDataDidBecomeAvailableNotification)) { _ in
+            DeviceLockMonitor.shared.markProtectedDataAvailable()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: Notification.Name("ImanTrackDeviceDidLock"))) { _ in
+            handleDeviceLockedWhileRunning()
+        }
+        #endif
         .onChange(of: solarManager.currentTrackingDate) { _, _ in
             handleMaghribReset()
         }
@@ -952,9 +1054,10 @@ struct DhikrDetailView: View {
         return "unknown"
     }
     
-    private func persistBackgroundState(startDate: Date) {
+    private func persistBackgroundState(startDate: Date, isLocked: Bool) {
         let defaults = UserDefaults.standard
         defaults.set(true, forKey: "tasbih_bg_active")
+        defaults.set(isLocked, forKey: "tasbih_bg_is_locked")
         defaults.set(startDate.timeIntervalSince1970, forKey: "tasbih_bg_timestamp")
         defaults.set(solarManager.currentTrackingDate.timeIntervalSince1970, forKey: "tasbih_bg_tracking_date")
         defaults.set(max(0.2, interval), forKey: "tasbih_bg_interval")
@@ -965,6 +1068,7 @@ struct DhikrDetailView: View {
     private func clearPersistedBackgroundState() {
         let defaults = UserDefaults.standard
         defaults.set(false, forKey: "tasbih_bg_active")
+        defaults.set(false, forKey: "tasbih_bg_is_locked")
         defaults.removeObject(forKey: "tasbih_bg_timestamp")
         defaults.removeObject(forKey: "tasbih_bg_tracking_date")
         defaults.removeObject(forKey: "tasbih_bg_interval")
@@ -1045,11 +1149,14 @@ struct DhikrDetailView: View {
     }
     
     private func startTimer() {
+        pendingLockCheckWorkItem?.cancel()
+        pendingLockCheckWorkItem = nil
+        didLockScreenWhileRunning = false
         autoTimer?.invalidate()
         autoTimer = nil
         let now = Date()
         lastTickDate = now
-        persistBackgroundState(startDate: now)
+        persistBackgroundState(startDate: now, isLocked: false)
         syncLiveActivity(isNewStart: true)
         #if os(iOS) && !SKIP
         UIApplication.shared.isIdleTimerDisabled = true
@@ -1063,7 +1170,7 @@ struct DhikrDetailView: View {
                 self.lastTickDate = tickNow
                 self.incrementCount(isAuto: true)
                 if self.counterState == .running {
-                    self.persistBackgroundState(startDate: tickNow)
+                    self.persistBackgroundState(startDate: tickNow, isLocked: self.didLockScreenWhileRunning)
                     self.syncLiveActivity(isNewStart: false)
                 }
             }
@@ -1071,6 +1178,11 @@ struct DhikrDetailView: View {
     }
     
     private func pauseTimer() {
+        pendingLockCheckWorkItem?.cancel()
+        pendingLockCheckWorkItem = nil
+        didLockScreenWhileRunning = false
+        backgroundEnteredAt = nil
+        backgroundTrackingDate = nil
         autoTimer?.invalidate()
         autoTimer = nil
         lastTickDate = nil
@@ -1085,6 +1197,13 @@ struct DhikrDetailView: View {
         let defaults = UserDefaults.standard
         guard defaults.bool(forKey: "tasbih_bg_active"),
               defaults.string(forKey: "tasbih_bg_target_id") == currentTargetIdentifier else { return }
+        
+        // Nur nachrechnen, wenn das Display beim Verlassen gesperrt wurde!
+        guard defaults.bool(forKey: "tasbih_bg_is_locked") else {
+            clearPersistedBackgroundState()
+            TasbihLiveActivityManager.shared.endSession()
+            return
+        }
         
         let savedTs = defaults.double(forKey: "tasbih_bg_timestamp")
         guard savedTs > 0 else {
@@ -1158,7 +1277,7 @@ struct DhikrDetailView: View {
         // 2. Normaler Fall (gleicher islamischer Tag)
         let elapsed = max(0, now.timeIntervalSince(bgStart))
         let effectiveElapsed = min(elapsed, maxBackgroundAutoCountDuration)
-        var missedTicks = Int(effectiveElapsed / max(0.2, currentInterval))
+        let missedTicks = Int(effectiveElapsed / max(0.2, currentInterval))
         let previousCount = getCurrentCount()
         let goal = currentGoal
         var reachedDailyGoal = false
@@ -1202,27 +1321,81 @@ struct DhikrDetailView: View {
         }
     }
     
+    private func handleDeviceLockedWhileRunning() {
+        // Nur wenn der Auto-Counter aktuell noch läuft (also NICHT bereits durch App-Verlassen pausiert wurde!)
+        guard counterState == .running && settings.tasbihAutoCount else { return }
+        pendingLockCheckWorkItem?.cancel()
+        pendingLockCheckWorkItem = nil
+        didLockScreenWhileRunning = true
+        let start = backgroundEnteredAt ?? lastTickDate ?? Date()
+        backgroundEnteredAt = start
+        if backgroundTrackingDate == nil {
+            backgroundTrackingDate = solarManager.currentTrackingDate
+        }
+        persistBackgroundState(startDate: start, isLocked: true)
+        autoTimer?.invalidate()
+        autoTimer = nil
+    }
+    
+    private func isScreenCurrentlyLocked() -> Bool {
+        #if os(iOS) && !SKIP
+        return DeviceLockMonitor.shared.refreshLockStateSynchronously()
+        #else
+        return false
+        #endif
+    }
+    
     private func handleScenePhaseChange(_ newPhase: ScenePhase) {
         switch newPhase {
         case .background:
-            if counterState == .running && settings.tasbihAutoCount {
-                let start = backgroundEnteredAt ?? lastTickDate ?? Date()
-                backgroundEnteredAt = start
-                backgroundTrackingDate = solarManager.currentTrackingDate
-                persistBackgroundState(startDate: start)
-                autoTimer?.invalidate()
-                autoTimer = nil
+            guard counterState == .running && settings.tasbihAutoCount else { return }
+            let start = backgroundEnteredAt ?? lastTickDate ?? Date()
+            backgroundEnteredAt = start
+            backgroundTrackingDate = solarManager.currentTrackingDate
+            autoTimer?.invalidate()
+            autoTimer = nil
+            
+            if didLockScreenWhileRunning || isScreenCurrentlyLocked() {
+                // Fall 2: Display wurde gesperrt -> Zähler läuft im Hintergrund weiter, Live Activity bleibt bestehen
+                didLockScreenWhileRunning = true
+                persistBackgroundState(startDate: start, isLocked: true)
+            } else {
+                // Kurze Gnadenfrist (0.35s), falls protectedDataWillBecomeUnavailableNotification / lockstate unmittelbar nach .background eintrifft
+                pendingLockCheckWorkItem?.cancel()
+                let workItem = DispatchWorkItem {
+                    guard self.counterState == .running else { return }
+                    if self.didLockScreenWhileRunning || self.isScreenCurrentlyLocked() {
+                        self.didLockScreenWhileRunning = true
+                        self.persistBackgroundState(startDate: start, isLocked: true)
+                    } else {
+                        // Fall 3 & 4: App wurde ohne Display-Sperre verlassen (Homescreen / App-Wechsel) -> Sofort pausieren & Live Activity beenden
+                        self.counterState = .paused
+                        self.pauseTimer()
+                    }
+                }
+                pendingLockCheckWorkItem = workItem
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35, execute: workItem)
             }
+            
         case .active:
+            pendingLockCheckWorkItem?.cancel()
+            pendingLockCheckWorkItem = nil
             if counterState == .running && settings.tasbihAutoCount {
-                if let bgStart = backgroundEnteredAt {
-                    applyBackgroundCatchUp(
-                        bgStart: bgStart,
-                        prevTrackingDate: backgroundTrackingDate,
-                        currentInterval: max(0.2, interval)
-                    )
+                if didLockScreenWhileRunning {
+                    didLockScreenWhileRunning = false
+                    if let bgStart = backgroundEnteredAt {
+                        applyBackgroundCatchUp(
+                            bgStart: bgStart,
+                            prevTrackingDate: backgroundTrackingDate,
+                            currentInterval: max(0.2, interval)
+                        )
+                    } else {
+                        restorePersistedBackgroundSessionIfNeeded()
+                    }
                 } else {
-                    restorePersistedBackgroundSessionIfNeeded()
+                    // Kein Display-Lock vorausgegangen -> Zähler geht in .paused, nichts nachrechnen
+                    counterState = .paused
+                    pauseTimer()
                 }
             } else {
                 restorePersistedBackgroundSessionIfNeeded()
