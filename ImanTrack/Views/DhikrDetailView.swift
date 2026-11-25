@@ -1048,6 +1048,7 @@ struct DhikrDetailView: View {
     }
     
     private func handleLiveActivityStopRequest(stoppedAt: Date) {
+        guard counterState == .running || UserDefaults.standard.bool(forKey: "tasbih_bg_active") else { return }
         if let bgStart = backgroundEnteredAt ?? lastTickDate {
             applyBackgroundCatchUp(
                 bgStart: bgStart,
@@ -1055,6 +1056,8 @@ struct DhikrDetailView: View {
                 currentInterval: max(0.2, interval),
                 explicitStopDate: stoppedAt
             )
+        } else if UserDefaults.standard.bool(forKey: "tasbih_bg_active") {
+            restorePersistedBackgroundSessionIfNeeded()
         } else {
             counterState = .paused
             pauseTimer()
@@ -1184,7 +1187,8 @@ struct DhikrDetailView: View {
         backgroundTrackingDate = nil
         let savedStoppedTs = UserDefaults.standard.double(forKey: "tasbih_bg_stopped_at")
         let lockScreenStopDate = explicitStopDate ?? (savedStoppedTs > 0 ? Date(timeIntervalSince1970: savedStoppedTs) : nil)
-        let wasStoppedFromLockScreen = (lockScreenStopDate != nil)
+        let wasDismissedWhileSuspended = !TasbihLiveActivityManager.shared.hasActiveLiveActivity
+        let wasStoppedFromLockScreen = (lockScreenStopDate != nil) || wasDismissedWhileSuspended
         clearPersistedBackgroundState()
         
         let now = lockScreenStopDate ?? Date()
