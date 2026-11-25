@@ -1048,7 +1048,6 @@ struct DhikrDetailView: View {
     }
     
     private func handleLiveActivityStopRequest(stoppedAt: Date) {
-        guard counterState == .running || UserDefaults.standard.bool(forKey: "tasbih_bg_active") else { return }
         if let bgStart = backgroundEnteredAt ?? lastTickDate {
             applyBackgroundCatchUp(
                 bgStart: bgStart,
@@ -1056,8 +1055,6 @@ struct DhikrDetailView: View {
                 currentInterval: max(0.2, interval),
                 explicitStopDate: stoppedAt
             )
-        } else if UserDefaults.standard.bool(forKey: "tasbih_bg_active") {
-            restorePersistedBackgroundSessionIfNeeded()
         } else {
             counterState = .paused
             pauseTimer()
@@ -1095,7 +1092,7 @@ struct DhikrDetailView: View {
         }
     }
     
-    private func startTimer() {
+    private func startTimer(isNewSession: Bool = true) {
         pendingLockCheckWorkItem?.cancel()
         pendingLockCheckWorkItem = nil
         didLockScreenWhileRunning = false
@@ -1104,7 +1101,7 @@ struct DhikrDetailView: View {
         let now = Date()
         lastTickDate = now
         persistBackgroundState(startDate: now, isLocked: false)
-        syncLiveActivity(isNewStart: true)
+        syncLiveActivity(isNewStart: isNewSession)
         #if os(iOS) && !SKIP
         UIApplication.shared.isIdleTimerDisabled = true
         #endif
@@ -1187,8 +1184,7 @@ struct DhikrDetailView: View {
         backgroundTrackingDate = nil
         let savedStoppedTs = UserDefaults.standard.double(forKey: "tasbih_bg_stopped_at")
         let lockScreenStopDate = explicitStopDate ?? (savedStoppedTs > 0 ? Date(timeIntervalSince1970: savedStoppedTs) : nil)
-        let wasDismissedWhileSuspended = !TasbihLiveActivityManager.shared.hasActiveLiveActivity
-        let wasStoppedFromLockScreen = (lockScreenStopDate != nil) || wasDismissedWhileSuspended
+        let wasStoppedFromLockScreen = (lockScreenStopDate != nil)
         clearPersistedBackgroundState()
         
         let now = lockScreenStopDate ?? Date()
@@ -1228,12 +1224,6 @@ struct DhikrDetailView: View {
         let missedTicks = Int(effectiveElapsed / max(0.2, currentInterval))
         let previousCount = getCurrentCount()
         let goal = currentGoal
-        var reachedDailyGoal = false
-        
-        // Wenn unterhalb des Tagesziels gestartet wurde, endet die Live Activity beim Erreichen des Tagesziels
-        if previousCount < goal && (previousCount + missedTicks) >= goal {
-            reachedDailyGoal = true
-        }
         
         if missedTicks > 0 {
             let record = todayRecord
@@ -1257,15 +1247,12 @@ struct DhikrDetailView: View {
             }
         }
         
-        // Bei Stopp über Sperrbildschirm, nach 30 Minuten Sperrzeit oder bei Erreichen des Tagesziels Live Activity beenden
+        // Bei Stopp über Sperrbildschirm oder nach 30 Minuten Sperrzeit pausieren und Live Activity beenden
         if wasStoppedFromLockScreen || elapsed >= maxBackgroundAutoCountDuration {
             counterState = .paused
             pauseTimer()
-        } else if reachedDailyGoal {
-            TasbihLiveActivityManager.shared.endSession()
-            startTimer()
         } else {
-            startTimer()
+            startTimer(isNewSession: false)
         }
     }
     
@@ -1608,8 +1595,6 @@ struct DhikrDetailView: View {
         if getCurrentCount() >= currentGoal {
             AdhkarReminderManager.shared.scheduleReminders(container: modelContext.container)
             if getCurrentCount() == currentGoal {
-                // Live Activity endet beim Erreichen des Tagesziels
-                TasbihLiveActivityManager.shared.endSession()
                 withAnimation {
                     showMashaAllah = true
                 }

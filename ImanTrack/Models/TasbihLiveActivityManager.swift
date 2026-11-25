@@ -98,81 +98,8 @@ final class TasbihLiveActivityManager {
     
     private var sessionStartDate: Date? = nil
     private var currentDhikrTitle: String? = nil
-    private var stateObservationTasks: [String: Task<Void, Never>] = [:]
-    private var intentionallyEndingIDs: Set<String> = []
     
-    private init() {
-        observeExistingActivities()
-    }
-    
-    /// Prüft, ob aktuell noch eine aktive Live Activity für den Tasbih-Zähler auf dem Sperrbildschirm existiert.
-    /// Wurde die Live Activity vom Nutzer weggewischt ("Clear" / Dismiss), ist diese Liste leer bzw. keine Activity mehr `.active` oder `.stale`.
-    var hasActiveLiveActivity: Bool {
-        #if canImport(ActivityKit) && os(iOS)
-        guard ActivityAuthorizationInfo().areActivitiesEnabled else { return true }
-        return Activity<TasbihActivityAttributes>.activities.contains { activity in
-            switch activity.activityState {
-            case .active, .stale:
-                return true
-            case .ended, .dismissed:
-                return false
-            @unknown default:
-                return true
-            }
-        }
-        #else
-        return false
-        #endif
-    }
-    
-    private func observeExistingActivities() {
-        #if canImport(ActivityKit) && os(iOS)
-        for activity in Activity<TasbihActivityAttributes>.activities {
-            observeActivityState(activity)
-        }
-        #endif
-    }
-    
-    #if canImport(ActivityKit) && os(iOS)
-    private func observeActivityState(_ activity: Activity<TasbihActivityAttributes>) {
-        let id = activity.id
-        stateObservationTasks[id]?.cancel()
-        stateObservationTasks[id] = Task { @MainActor [weak self] in
-            for await newState in activity.activityStateUpdates {
-                guard let self = self else { return }
-                if newState == .dismissed {
-                    let wasIntentional = self.intentionallyEndingIDs.remove(id) != nil
-                    self.stateObservationTasks[id]?.cancel()
-                    self.stateObservationTasks.removeValue(forKey: id)
-                    if !wasIntentional {
-                        self.handleUserDismissedLiveActivity()
-                    }
-                    break
-                } else if newState == .ended {
-                    if self.intentionallyEndingIDs.contains(id) {
-                        self.intentionallyEndingIDs.remove(id)
-                        self.stateObservationTasks[id]?.cancel()
-                        self.stateObservationTasks.removeValue(forKey: id)
-                        break
-                    }
-                }
-            }
-        }
-    }
-    #endif
-    
-    private func handleUserDismissedLiveActivity() {
-        let now = Date()
-        let defaults = UserDefaults.standard
-        if defaults.bool(forKey: "tasbih_bg_active") && defaults.double(forKey: "tasbih_bg_stopped_at") == 0 {
-            defaults.set(now.timeIntervalSince1970, forKey: "tasbih_bg_stopped_at")
-        }
-        NotificationCenter.default.post(
-            name: Notification.Name("TasbihLiveActivityStopRequested"),
-            object: nil,
-            userInfo: ["stoppedAt": now]
-        )
-    }
+    private init() {}
     
     private func formatNumber(_ num: Int) -> String {
         let formatter = NumberFormatter()
@@ -214,21 +141,30 @@ final class TasbihLiveActivityManager {
         
         #if canImport(ActivityKit) && os(iOS)
         guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
+        
+        // Falls bereits eine aktive Live Activity für denselben Dhikr läuft (z. B. nach Entsperren und Weiterzählen),
+        // aktualisieren wir diese nahtlos per .update(), statt sie im Vordergrund zu beenden und neu anzufordern!
+        let existingActivities = Activity<TasbihActivityAttributes>.activities
+        if let active = existingActivities.first(where: { $0.activityState == .active || $0.activityState == .stale }),
+           active.attributes.dhikrTitle == dhikrTitle {
+            let content = ActivityContent(state: state, staleDate: state.autoStopDate)
+            Task { @MainActor in
+                await active.update(content)
+            }
+            return
+        }
+        
         Task { @MainActor in
             for existing in Activity<TasbihActivityAttributes>.activities {
-                self.intentionallyEndingIDs.insert(existing.id)
-                self.stateObservationTasks[existing.id]?.cancel()
-                self.stateObservationTasks.removeValue(forKey: existing.id)
                 await existing.end(nil, dismissalPolicy: .immediate)
             }
             let content = ActivityContent(state: state, staleDate: state.autoStopDate)
             do {
-                let activity = try Activity<TasbihActivityAttributes>.request(
+                _ = try Activity<TasbihActivityAttributes>.request(
                     attributes: attributes,
                     content: content,
                     pushType: nil
                 )
-                self.observeActivityState(activity)
             } catch {
                 print("[TasbihLiveActivity] Failed to start Live Activity: \(error)")
             }
@@ -248,7 +184,7 @@ final class TasbihLiveActivityManager {
         #if canImport(ActivityKit) && os(iOS)
         guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
         let activities = Activity<TasbihActivityAttributes>.activities
-        guard let active = activities.first else {
+        guard let active = activities.first(where: { $0.activityState == .active || $0.activityState == .stale }) else {
             startSession(
                 dhikrTitle: dhikrTitle,
                 currentCount: currentCount,
@@ -299,9 +235,6 @@ final class TasbihLiveActivityManager {
         #if canImport(ActivityKit) && os(iOS)
         Task { @MainActor in
             for activity in Activity<TasbihActivityAttributes>.activities {
-                self.intentionallyEndingIDs.insert(activity.id)
-                self.stateObservationTasks[activity.id]?.cancel()
-                self.stateObservationTasks.removeValue(forKey: activity.id)
                 await activity.end(nil, dismissalPolicy: .immediate)
             }
         }
@@ -326,7 +259,7 @@ final class TasbihLiveActivityManager {
         let formatted = "\(formattedCount) / \(formattedGoalNum)"
         let isGoalReached = currentCount >= safeGoal
         
-        // Berechne das früheste automatische Ende: 30-Minuten-Limit, Maghrib oder Tagesziel (falls noch unter Tagesziel)
+        // Berechne das früheste automatische Ende: 30-Minuten-Limit oder Maghrib
         var earliestStop = now.addingTimeInterval(maxBackgroundDuration)
         if let maghrib = maghribDate, maghrib > now, maghrib < earliestStop {
             earliestStop = maghrib
@@ -339,9 +272,6 @@ final class TasbihLiveActivityManager {
             let remainingTicks = safeGoal - currentCount
             let secondsToGoal = Double(remainingTicks) * safeInterval
             let goalDate = now.addingTimeInterval(secondsToGoal)
-            if goalDate < earliestStop {
-                earliestStop = goalDate
-            }
             // Virtueller 0%-Startzeitpunkt, damit ProgressView(timerInterval:) exakt beim aktuellen Prozentsatz (currentCount / safeGoal) startet und live bis 100% wächst
             let elapsedVirtualSeconds = Double(currentCount) * safeInterval
             progressStart = now.addingTimeInterval(-elapsedVirtualSeconds)
