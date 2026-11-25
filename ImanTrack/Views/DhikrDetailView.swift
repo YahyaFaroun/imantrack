@@ -1,9 +1,5 @@
 import SwiftUI
 import SwiftData
-#if os(iOS) && !SKIP
-import Darwin
-import notify
-#endif
 
 #if os(iOS) && !SKIP
 @MainActor
@@ -11,56 +7,13 @@ private final class DeviceLockMonitor {
     static let shared = DeviceLockMonitor()
     
     private(set) var isDeviceLocked: Bool = false
-    private(set) var lastLockedAt: Date? = nil
-    private var lockStateNotifyToken: Int32 = 0
-    private var isRegistered: Bool = false
     
     private init() {
-        registerIfNeeded()
-    }
-    
-    private func registerIfNeeded() {
-        guard !isRegistered else { return }
-        isRegistered = true
-        let status = notify_register_dispatch(
-            "com.apple.springboard.lockstate",
-            &lockStateNotifyToken,
-            DispatchQueue.main
-        ) { [weak self] (token: Int32) in
-            var state: UInt64 = 0
-            notify_get_state(token, &state)
-            MainActor.assumeIsolated {
-                let locked = (state != 0)
-                self?.isDeviceLocked = locked
-                if locked {
-                    self?.lastLockedAt = Date()
-                    NotificationCenter.default.post(name: Notification.Name("ImanTrackDeviceDidLock"), object: nil)
-                }
-            }
-        }
-        if status == UInt32(NOTIFY_STATUS_OK) {
-            var initialState: UInt64 = 0
-            notify_get_state(lockStateNotifyToken, &initialState)
-            isDeviceLocked = (initialState != 0)
-        }
+        isDeviceLocked = !UIApplication.shared.isProtectedDataAvailable
     }
     
     func refreshLockStateSynchronously() -> Bool {
-        if isRegistered {
-            var state: UInt64 = 0
-            if notify_get_state(lockStateNotifyToken, &state) == UInt32(NOTIFY_STATUS_OK) {
-                let locked = (state != 0)
-                if locked && !isDeviceLocked {
-                    lastLockedAt = Date()
-                }
-                isDeviceLocked = locked
-                if locked { return true }
-            }
-        }
         if !UIApplication.shared.isProtectedDataAvailable {
-            if !isDeviceLocked {
-                lastLockedAt = Date()
-            }
             isDeviceLocked = true
             return true
         }
@@ -69,16 +22,10 @@ private final class DeviceLockMonitor {
     
     func markProtectedDataUnavailable() {
         isDeviceLocked = true
-        lastLockedAt = Date()
     }
     
     func markProtectedDataAvailable() {
-        var state: UInt64 = 0
-        if isRegistered && notify_get_state(lockStateNotifyToken, &state) == UInt32(NOTIFY_STATUS_OK) {
-            isDeviceLocked = (state != 0)
-        } else {
-            isDeviceLocked = false
-        }
+        isDeviceLocked = false
     }
 }
 #endif
@@ -984,9 +931,6 @@ struct DhikrDetailView: View {
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.protectedDataDidBecomeAvailableNotification)) { _ in
             DeviceLockMonitor.shared.markProtectedDataAvailable()
         }
-        .onReceive(NotificationCenter.default.publisher(for: Notification.Name("ImanTrackDeviceDidLock"))) { _ in
-            handleDeviceLockedWhileRunning()
-        }
         #endif
         .onChange(of: solarManager.currentTrackingDate) { _, _ in
             handleMaghribReset()
@@ -1360,7 +1304,8 @@ struct DhikrDetailView: View {
                 didLockScreenWhileRunning = true
                 persistBackgroundState(startDate: start, isLocked: true)
             } else {
-                // Kurze Gnadenfrist (0.35s), falls protectedDataWillBecomeUnavailableNotification / lockstate unmittelbar nach .background eintrifft
+                // Kurze Gnadenfrist (0.35s), falls protectedDataWillBecomeUnavailableNotification unmittelbar nach .background eintrifft.
+                // Auf Geräten ohne Gerätecode feuert diese Benachrichtigung nicht -> der Zähler pausiert dann nach 0.35s sauber und beendet die Live Activity ohne Fehlverhalten oder falsche Nachträge.
                 pendingLockCheckWorkItem?.cancel()
                 let workItem = DispatchWorkItem {
                     guard self.counterState == .running else { return }
@@ -1368,7 +1313,7 @@ struct DhikrDetailView: View {
                         self.didLockScreenWhileRunning = true
                         self.persistBackgroundState(startDate: start, isLocked: true)
                     } else {
-                        // Fall 3 & 4: App wurde ohne Display-Sperre verlassen (Homescreen / App-Wechsel) -> Sofort pausieren & Live Activity beenden
+                        // Fall 3 & 4 (sowie Geräte ohne Gerätecode): App wurde ohne erkannte Display-Sperre verlassen -> Sofort pausieren & Live Activity beenden
                         self.counterState = .paused
                         self.pauseTimer()
                     }
