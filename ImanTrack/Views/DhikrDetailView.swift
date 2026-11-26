@@ -66,6 +66,16 @@ struct DhikrDetailView: View {
         allSettings.first ?? UserSettings()
     }
     
+    private var effectiveLanguage: String {
+        if let saved = allSettings.first?.language, !saved.isEmpty {
+            return saved
+        }
+        if let ud = UserDefaults.standard.string(forKey: "language"), !ud.isEmpty {
+            return ud
+        }
+        return Locale.current.language.languageCode?.identifier ?? "de"
+    }
+    
     @StateObject var solarManager = LocationAndSolarManager.shared
     
     private var todayRecord: DailyRecord {
@@ -142,12 +152,12 @@ struct DhikrDetailView: View {
         if let custom = customTasbih { return custom.title }
         guard let type = type else { return "" }
         switch type {
-        case .istighfar: return L10n.tr("tasbih_type_istighfar", settings.language)
-        case .salawat: return L10n.tr("tasbih_type_salawat", settings.language)
-        case .subhanAllah: return "SubhanAllah"
-        case .alhamdulillah: return "Alhamdulillah"
-        case .allahuAkbar: return "La hawla..."
-        case .laIlahaIllallah: return L10n.tr("tasbih_type_lailahaillallah", settings.language)
+        case .istighfar: return L10n.tr("tasbih_type_istighfar", effectiveLanguage)
+        case .salawat: return L10n.tr("tasbih_type_salawat", effectiveLanguage)
+        case .subhanAllah: return L10n.tr("tasbih_type_subhanallah", effectiveLanguage)
+        case .alhamdulillah: return L10n.tr("tasbih_type_alhamdulillah", effectiveLanguage)
+        case .allahuAkbar: return L10n.tr("tasbih_type_lahawla", effectiveLanguage)
+        case .laIlahaIllallah: return L10n.tr("tasbih_type_lailahaillallah", effectiveLanguage)
         }
     }
     
@@ -1010,28 +1020,40 @@ struct DhikrDetailView: View {
         return "unknown"
     }
     
-    private func syncLiveActivity(isNewStart: Bool) {
+    private func currentExactProgressCount(at date: Date = Date()) -> Double {
+        let base = Double(getCurrentCount())
+        guard counterState == .running, let anchor = runStartDate else { return base }
+        let elapsed = max(0, date.timeIntervalSince(anchor))
+        let exact = Double(max(0, runStartCount)) + (elapsed * runTempoPerMinute) / 60.0
+        return max(base, exact)
+    }
+    
+    private func syncLiveActivity(isNewStart: Bool, exactProgressOverride: Double? = nil) {
         guard counterState == .running && settings.tasbihAutoCount else { return }
-        let maghrib = solarManager.getMaghribDate(for: Date())
+        let now = Date()
+        let maghrib = solarManager.getMaghribDate(for: now)
+        let exactCount = exactProgressOverride ?? currentExactProgressCount(at: now)
         if isNewStart {
             TasbihLiveActivityManager.shared.startSession(
                 dhikrTitle: localizedTitle,
                 currentCount: getCurrentCount(),
+                exactProgressCount: exactCount,
                 goalCount: currentGoal,
-                intervalSeconds: max(0.2, interval),
+                tempoPerMinute: currentTempoPerMinute,
                 maxBackgroundDuration: maxBackgroundAutoCountDuration,
                 maghribDate: maghrib,
-                language: settings.language
+                language: effectiveLanguage
             )
         } else {
             TasbihLiveActivityManager.shared.updateSession(
                 dhikrTitle: localizedTitle,
                 currentCount: getCurrentCount(),
+                exactProgressCount: exactCount,
                 goalCount: currentGoal,
-                intervalSeconds: max(0.2, interval),
+                tempoPerMinute: currentTempoPerMinute,
                 maxBackgroundDuration: maxBackgroundAutoCountDuration,
                 maghribDate: maghrib,
-                language: settings.language
+                language: effectiveLanguage
             )
         }
     }
@@ -1092,7 +1114,7 @@ struct DhikrDetailView: View {
             sessionBaseCount: sessionCount,
             tempoPerMinute: currentTempoPerMinute,
             dailyGoal: currentGoal,
-            stopsAtDailyGoal: true,
+            stopsAtDailyGoal: false,
             trackingDateTimestamp: solarManager.currentTrackingDate.timeIntervalSince1970
         )
     }
@@ -1163,7 +1185,6 @@ struct DhikrDetailView: View {
         if targetCount >= goal {
             AdhkarReminderManager.shared.scheduleReminders(container: modelContext.container)
             if justReachedGoal {
-                TasbihLiveActivityManager.shared.endSession()
                 withAnimation {
                     showMashaAllah = true
                 }
@@ -1177,7 +1198,7 @@ struct DhikrDetailView: View {
         
         try? modelContext.save()
         
-        if counterState == .running && !justReachedGoal {
+        if counterState == .running {
             syncLiveActivity(isNewStart: false)
         }
     }
@@ -1198,6 +1219,7 @@ struct DhikrDetailView: View {
         guard counterState == .running || lockController.state == .pausedUnclear else { return }
         
         let now = Date()
+        let exactAtLock = currentExactProgressCount(at: now)
         if autoTimer != nil {
             tickForegroundTimeBasedCounter(at: now)
             autoTimer?.invalidate()
@@ -1205,6 +1227,11 @@ struct DhikrDetailView: View {
             runStartDate = nil
             try? modelContext.save()
         }
+        
+        syncLiveActivity(
+            isNewStart: false,
+            exactProgressOverride: max(Double(getCurrentCount()), exactAtLock)
+        )
         
         let fallback = makeCurrentLockSessionSnapshot(at: now)
         lockController.confirmLocked(fallbackSession: fallback)
@@ -1311,7 +1338,6 @@ struct DhikrDetailView: View {
         
         if result.reachedDailyGoal {
             AdhkarReminderManager.shared.scheduleReminders(container: modelContext.container)
-            TasbihLiveActivityManager.shared.endSession()
             withAnimation {
                 showMashaAllah = true
             }
@@ -1349,12 +1375,19 @@ struct DhikrDetailView: View {
         case .background:
             guard counterState == .running && settings.tasbihAutoCount else { return }
             let now = Date()
+            let exactAtBg = currentExactProgressCount(at: now)
             // Zählerstand bis zum Hintergrund-Eintritt exakt berechnen und sofort in SwiftData speichern
             tickForegroundTimeBasedCounter(at: now)
             autoTimer?.invalidate()
             autoTimer = nil
             runStartDate = nil
             try? modelContext.save()
+            
+            // Live Activity beim Sperren mit frischen Start-/Ziel-/Auto-Stopp-Zeitpunkten aktualisieren
+            syncLiveActivity(
+                isNewStart: false,
+                exactProgressOverride: max(Double(getCurrentCount()), exactAtBg)
+            )
             
             let snapshot = makeCurrentLockSessionSnapshot(at: now)
             lockController.beginBackgroundUnclear(session: snapshot) {
@@ -1658,8 +1691,6 @@ struct DhikrDetailView: View {
         if getCurrentCount() >= currentGoal {
             AdhkarReminderManager.shared.scheduleReminders(container: modelContext.container)
             if getCurrentCount() == currentGoal {
-                // Live Activity endet beim Erreichen des Tagesziels
-                TasbihLiveActivityManager.shared.endSession()
                 withAnimation {
                     showMashaAllah = true
                 }
@@ -1669,6 +1700,9 @@ struct DhikrDetailView: View {
                     }
                 }
             }
+        }
+        if counterState == .running {
+            syncLiveActivity(isNewStart: false)
         }
     }
     

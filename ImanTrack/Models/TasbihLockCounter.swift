@@ -27,7 +27,7 @@ struct TasbihLockCatchUpInput: Sendable, Equatable {
         startCount: Int,
         tempoPerMinute: Double,
         dailyGoal: Int,
-        stopsAtDailyGoal: Bool = true,
+        stopsAtDailyGoal: Bool = false,
         didIslamicDayChange: Bool = false,
         maghribBoundaryDate: Date? = nil,
         maxLockDuration: TimeInterval = 30 * 60,
@@ -127,13 +127,11 @@ enum TasbihLockCounter {
             )
 
             let finalOldDayCount: Int
-            let reachedGoal: Bool
-            if input.stopsAtDailyGoal && safeStartCount < safeGoal && uncappedOldDayCount >= safeGoal {
+            let reachedGoal = safeStartCount < safeGoal && uncappedOldDayCount >= safeGoal
+            if input.stopsAtDailyGoal && reachedGoal {
                 finalOldDayCount = min(safeGoal, input.maxCountLimit)
-                reachedGoal = true
             } else {
                 finalOldDayCount = uncappedOldDayCount
-                reachedGoal = false
             }
 
             let creditedOldDay = max(0, finalOldDayCount - safeStartCount)
@@ -165,15 +163,14 @@ enum TasbihLockCounter {
             maxCountLimit: input.maxCountLimit
         )
 
-        // Grenze a: Nie über das Tagesziel hinaus zählen (falls unterhalb des Tagesziels gestartet und Stopp aktiv)
+        // Grenze a: Optionaler Ziel-Stopp; standardmäßig (stopsAtDailyGoal == false) wie im Vordergrund über das Tagesziel hinaus weiterzählen
         let finalCount: Int
-        let reachedGoal: Bool
-        if input.stopsAtDailyGoal && safeStartCount < safeGoal && uncappedCount >= safeGoal {
+        let reachedGoal = safeStartCount < safeGoal && uncappedCount >= safeGoal
+        let stoppedByGoal = input.stopsAtDailyGoal && reachedGoal
+        if stoppedByGoal {
             finalCount = min(safeGoal, input.maxCountLimit)
-            reachedGoal = true
         } else {
             finalCount = uncappedCount
-            reachedGoal = false
         }
 
         let credited = max(0, finalCount - safeStartCount)
@@ -181,7 +178,7 @@ enum TasbihLockCounter {
         // Grenze d: Sperre länger als 5 Minuten -> Bestätigungs-/Korrekturdialog zeigen
         let showConfirmation = rawLockedSeconds > input.confirmationThreshold && credited > 0
 
-        let shouldStop = wasExplicitlyStopped || reachedMaxDuration || reachedGoal
+        let shouldStop = wasExplicitlyStopped || reachedMaxDuration || stoppedByGoal
 
         return TasbihLockCatchUpResult(
             creditedToCurrentDay: credited,

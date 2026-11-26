@@ -58,12 +58,28 @@ struct TasbihLockCounterTests {
         #expect(result.shouldShowConfirmationDialog == false)
     }
 
-    @Test func boundaryA_stopsAtDailyGoalWhenStartedBelowGoal() {
+    @Test func defaultBehaviorContinuesCountingPastDailyGoalLikeForeground() {
         let start = Date(timeIntervalSince1970: 1_700_000_000)
-        let unlock = start.addingTimeInterval(2 * 60) // 120 mögliche Ticks bei 60 BPM
+        let unlock = start.addingTimeInterval(2 * 60) // +120 Ticks bei 60 BPM
 
-        // Start bei 80 / 100 -> darf nicht über 100 hinauszählen und stoppt beim Ziel
-        let result = TasbihLockCounter.evaluateLockCatchUp(
+        // Standardverhalten (stopsAtDailyGoal == false): zählt über 100 hinaus bis 200 weiter, meldet aber reachedDailyGoal = true
+        let defaultResult = TasbihLockCounter.evaluateLockCatchUp(
+            TasbihLockCatchUpInput(
+                startDate: start,
+                unlockDate: unlock,
+                startCount: 80,
+                tempoPerMinute: 60.0,
+                dailyGoal: 100
+            )
+        )
+
+        #expect(defaultResult.creditedToCurrentDay == 120)
+        #expect(defaultResult.finalCurrentDayCount == 200)
+        #expect(defaultResult.reachedDailyGoal == true)
+        #expect(defaultResult.shouldStopCounter == false)
+
+        // Optionales Verhalten (stopsAtDailyGoal == true): kappt und stoppt exakt beim Ziel
+        let cappedResult = TasbihLockCounter.evaluateLockCatchUp(
             TasbihLockCatchUpInput(
                 startDate: start,
                 unlockDate: unlock,
@@ -74,27 +90,10 @@ struct TasbihLockCounterTests {
             )
         )
 
-        #expect(result.creditedToCurrentDay == 20)
-        #expect(result.finalCurrentDayCount == 100)
-        #expect(result.reachedDailyGoal == true)
-        #expect(result.shouldStopCounter == true)
-
-        // Wenn bereits oberhalb des Tagesziels gestartet wurde (z. B. 110 / 100), zählt die Session normal weiter
-        let aboveGoalResult = TasbihLockCounter.evaluateLockCatchUp(
-            TasbihLockCatchUpInput(
-                startDate: start,
-                unlockDate: unlock,
-                startCount: 110,
-                tempoPerMinute: 60.0,
-                dailyGoal: 100,
-                stopsAtDailyGoal: true
-            )
-        )
-
-        #expect(aboveGoalResult.creditedToCurrentDay == 120)
-        #expect(aboveGoalResult.finalCurrentDayCount == 230)
-        #expect(aboveGoalResult.reachedDailyGoal == false)
-        #expect(aboveGoalResult.shouldStopCounter == false)
+        #expect(cappedResult.creditedToCurrentDay == 20)
+        #expect(cappedResult.finalCurrentDayCount == 100)
+        #expect(cappedResult.reachedDailyGoal == true)
+        #expect(cappedResult.shouldStopCounter == true)
     }
 
     @Test func boundaryB_capsLockedCountingAtThirtyMinutesAndStops() {
@@ -196,5 +195,64 @@ struct TasbihLockCounterTests {
         #expect(result.wasExplicitlyStopped == true)
         #expect(result.shouldStopCounter == true)
         #expect(result.shouldShowConfirmationDialog == false)
+    }
+
+    @Test @MainActor func liveActivityContentStateComputesGoalDatesTempoAndLocalizedTexts() {
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+
+        // Vor Erreichen des Tagesziels: 40 / 240 bei 60 Dhikr/Min -> noch 200s (3:20) bis Ziel
+        let stateDe = TasbihLiveActivityManager.makeContentState(
+            now: now,
+            sessionStart: now,
+            dhikrTitle: L10n.tr("tasbih_type_alhamdulillah", "de-DE"),
+            currentCount: 40,
+            exactProgressCount: 40.0,
+            goalCount: 240,
+            tempoPerMinute: 60.0,
+            maxBackgroundDuration: 30 * 60,
+            maghribDate: nil,
+            language: "de-DE"
+        )
+
+        #expect(stateDe.dhikrTitle == "Vier edle Worte")
+        #expect(stateDe.formattedCount == "40")
+        #expect(stateDe.formattedTempoRate == "+60/Min")
+        #expect(stateDe.goalInPrefix == "Ziel in")
+        #expect(stateDe.goalReachedTitle == "Ziel erreicht")
+        #expect(stateDe.isGoalReached == false)
+        #expect(abs(stateDe.progressStartDate.timeIntervalSince(now.addingTimeInterval(-40))) < 0.001)
+        #expect(abs(stateDe.estimatedGoalDate.timeIntervalSince(now.addingTimeInterval(200))) < 0.001)
+        // Auto-Stopp bleibt bei 30 Min (1.800s), nicht beim Tagesziel (200s)
+        #expect(abs(stateDe.autoStopDate.timeIntervalSince(now.addingTimeInterval(1_800))) < 0.001)
+
+        // Nach Erreichen des Tagesziels (z. B. 108 / 100) + Maghrib-Grenze in 10 Min
+        let maghribIn10Min = now.addingTimeInterval(600)
+        let reachedState = TasbihLiveActivityManager.makeContentState(
+            now: now,
+            sessionStart: now.addingTimeInterval(-108),
+            dhikrTitle: L10n.tr("tasbih_type_istighfar", "de"),
+            currentCount: 108,
+            goalCount: 100,
+            tempoPerMinute: 60.0,
+            maxBackgroundDuration: 30 * 60,
+            maghribDate: maghribIn10Min,
+            language: "de"
+        )
+
+        #expect(reachedState.formattedCount == "108")
+        #expect(reachedState.formattedTempoRate == "+60/Min")
+        #expect(reachedState.isGoalReached == true)
+        #expect(abs(reachedState.autoStopDate.timeIntervalSince(maghribIn10Min)) < 0.001)
+    }
+
+    @Test @MainActor func liveActivityDismissSuppressionResetsOnlyOnNewOrEndedSession() async {
+        let manager = TasbihLiveActivityManager()
+        #expect(manager.isDismissedForCurrentSession == false)
+
+        manager.markDismissedByUser()
+        #expect(manager.isDismissedForCurrentSession == true)
+
+        await manager.endSessionAsync()
+        #expect(manager.isDismissedForCurrentSession == false)
     }
 }

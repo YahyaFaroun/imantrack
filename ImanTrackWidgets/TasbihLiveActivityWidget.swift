@@ -5,39 +5,51 @@ import AppIntents
 
 public struct TasbihActivityAttributes: ActivityAttributes {
     public struct ContentState: Codable, Hashable {
+        public var dhikrTitle: String
         public var currentCount: Int
         public var goalCount: Int
+        public var tempoPerMinute: Int
         public var formattedCount: String
-        public var formattedGoalLabel: String
-        public var formattedCountAndGoal: String
+        public var formattedTempoRate: String
+        public var goalInPrefix: String
+        public var goalReachedTitle: String
         public var isGoalReached: Bool
         public var sessionStartDate: Date
         public var progressStartDate: Date
+        public var countdownStartDate: Date
         public var estimatedGoalDate: Date
         public var autoStopDate: Date
         public var intervalSeconds: Double
         
         public init(
+            dhikrTitle: String,
             currentCount: Int,
             goalCount: Int,
+            tempoPerMinute: Int,
             formattedCount: String,
-            formattedGoalLabel: String,
-            formattedCountAndGoal: String,
+            formattedTempoRate: String,
+            goalInPrefix: String,
+            goalReachedTitle: String,
             isGoalReached: Bool,
             sessionStartDate: Date,
             progressStartDate: Date,
+            countdownStartDate: Date,
             estimatedGoalDate: Date,
             autoStopDate: Date,
             intervalSeconds: Double
         ) {
+            self.dhikrTitle = dhikrTitle
             self.currentCount = currentCount
             self.goalCount = goalCount
+            self.tempoPerMinute = tempoPerMinute
             self.formattedCount = formattedCount
-            self.formattedGoalLabel = formattedGoalLabel
-            self.formattedCountAndGoal = formattedCountAndGoal
+            self.formattedTempoRate = formattedTempoRate
+            self.goalInPrefix = goalInPrefix
+            self.goalReachedTitle = goalReachedTitle
             self.isGoalReached = isGoalReached
             self.sessionStartDate = sessionStartDate
             self.progressStartDate = progressStartDate
+            self.countdownStartDate = countdownStartDate
             self.estimatedGoalDate = estimatedGoalDate
             self.autoStopDate = autoStopDate
             self.intervalSeconds = intervalSeconds
@@ -46,25 +58,19 @@ public struct TasbihActivityAttributes: ActivityAttributes {
     
     public var dhikrTitle: String
     public var stopButtonTitle: String
-    public var activeStatusTitle: String
-    public var goalReachedTitle: String
     
     public init(
         dhikrTitle: String,
-        stopButtonTitle: String,
-        activeStatusTitle: String,
-        goalReachedTitle: String
+        stopButtonTitle: String
     ) {
         self.dhikrTitle = dhikrTitle
         self.stopButtonTitle = stopButtonTitle
-        self.activeStatusTitle = activeStatusTitle
-        self.goalReachedTitle = goalReachedTitle
     }
 }
 
 public struct StopTasbihLiveActivityIntent: LiveActivityIntent {
-    public static var title: LocalizedStringResource = "Stop Tasbih Auto-Counter"
-    public static var description = IntentDescription("Stops the running Tasbih auto-counter and saves the exact count.")
+    public static var title: LocalizedStringResource = "Stopp"
+    public static var description = IntentDescription("Stoppt den laufenden Tasbih-Auto-Zähler.")
     public static var openAppWhenRun: Bool = false
     
     public init() {}
@@ -96,26 +102,6 @@ private enum WidgetTheme {
     static let stopButtonFg = Color.red.opacity(0.88)
 }
 
-private struct TasbihCircularRingProgressStyle: ProgressViewStyle {
-    let lineWidth: CGFloat
-    
-    func makeBody(configuration: Configuration) -> some View {
-        let fraction = min(max(CGFloat(configuration.fractionCompleted ?? 0), 0), 1)
-        ZStack {
-            Circle()
-                .stroke(Color.white.opacity(0.12), lineWidth: lineWidth)
-            
-            Circle()
-                .trim(from: 0, to: fraction)
-                .stroke(
-                    WidgetTheme.islamicGreen,
-                    style: StrokeStyle(lineWidth: lineWidth, lineCap: .round)
-                )
-                .rotationEffect(.degrees(-90))
-        }
-    }
-}
-
 private struct TasbihLiveProgressRingView: View {
     let state: TasbihActivityAttributes.ContentState
     let diameter: CGFloat
@@ -127,16 +113,16 @@ private struct TasbihLiveProgressRingView: View {
                 Circle()
                     .stroke(WidgetTheme.islamicGreen, lineWidth: lineWidth)
             } else {
+                // Nativer .circular-Stil mit timerInterval wird von iOS WidgetKit/ActivityKit
+                // direkt auf dem Sperrbildschirm und in der Dynamic Island live animiert.
                 ProgressView(
                     timerInterval: state.progressStartDate...state.estimatedGoalDate,
-                    countsDown: false
-                ) {
-                    EmptyView()
-                } currentValueLabel: {
-                    EmptyView()
-                }
-                .progressViewStyle(TasbihCircularRingProgressStyle(lineWidth: lineWidth))
-                .labelsHidden()
+                    countsDown: false,
+                    label: { EmptyView() },
+                    currentValueLabel: { EmptyView() }
+                )
+                .progressViewStyle(.circular)
+                .tint(WidgetTheme.islamicGreen)
             }
         }
         .frame(width: diameter, height: diameter)
@@ -149,66 +135,88 @@ private struct TasbihLiveActivityRowContent: View {
     
     var body: some View {
         HStack(alignment: .center, spacing: 12) {
-            // 1. Links: Fortschrittsring (54pt, Strichstärke 5)
+            // 1. Links: Live-Fortschrittsring bis zum Tagesziel (54pt)
             TasbihLiveProgressRingView(
                 state: state,
                 diameter: 54,
                 lineWidth: 5
             )
             
-            // 2. Mitte: Kategorie-Name (mit kleinem grünem Punkt), Zählerstand, Tagesziel/Erreicht · Sitzungsdauer
-            VStack(alignment: .leading, spacing: 2) {
+            // 2. Mitte: Übersetzter Dhikr-Titel, Zählerstand + Tempo ("108 · +60/Min"), Ziel-Countdown / Ziel erreicht + Uhr
+            VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 5) {
                     Circle()
                         .fill(WidgetTheme.islamicGreen)
                         .frame(width: 6, height: 6)
                     
-                    Text(attributes.dhikrTitle)
+                    Text(state.dhikrTitle)
                         .font(.system(size: 12, weight: .medium, design: .rounded))
                         .foregroundColor(.white.opacity(0.55))
                         .lineLimit(1)
                 }
                 
-                Text(state.formattedCount)
-                    .font(.system(size: 26, weight: .bold, design: .rounded))
-                    .monospacedDigit()
-                    .foregroundColor(.white)
-                    .lineLimit(1)
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text(state.formattedCount)
+                        .font(.system(size: 25, weight: .bold, design: .rounded))
+                        .monospacedDigit()
+                        .foregroundColor(.white)
+                        .lineLimit(1)
+                    
+                    Text("· \(state.formattedTempoRate)")
+                        .font(.system(size: 14, weight: .semibold, design: .rounded))
+                        .monospacedDigit()
+                        .foregroundColor(WidgetTheme.islamicGreen)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                }
                 
-                HStack(spacing: 4) {
-                    if state.isGoalReached {
+                if state.isGoalReached {
+                    HStack(spacing: 4) {
                         Image(systemName: "checkmark")
                             .font(.system(size: 10, weight: .bold))
                             .foregroundColor(WidgetTheme.islamicGreen)
                         
-                        Text(attributes.goalReachedTitle)
+                        Text(state.goalReachedTitle)
                             .font(.system(size: 12, weight: .medium, design: .rounded))
                             .foregroundColor(.white.opacity(0.55))
                             .lineLimit(1)
-                    } else {
-                        Text(state.formattedGoalLabel)
-                            .font(.system(size: 12, weight: .medium, design: .rounded))
-                            .foregroundColor(.white.opacity(0.55))
-                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+                        
+                        Text("·")
+                            .font(.system(size: 12, weight: .bold))
+                            .foregroundColor(.white.opacity(0.45))
+                        
+                        Text(
+                            timerInterval: state.sessionStartDate...state.autoStopDate,
+                            countsDown: false
+                        )
+                        .font(.system(size: 12, weight: .medium, design: .rounded))
+                        .monospacedDigit()
+                        .foregroundColor(.white.opacity(0.55))
+                        .lineLimit(1)
                     }
-                    
-                    Text("·")
-                        .font(.system(size: 12, weight: .bold))
-                        .foregroundColor(.white.opacity(0.45))
-                    
-                    Text(
-                        timerInterval: state.sessionStartDate...state.autoStopDate,
-                        countsDown: false
-                    )
-                    .font(.system(size: 12, weight: .medium, design: .rounded))
-                    .monospacedDigit()
-                    .foregroundColor(.white.opacity(0.55))
-                    .lineLimit(1)
+                } else {
+                    HStack(spacing: 4) {
+                        Text(state.goalInPrefix)
+                            .font(.system(size: 12, weight: .medium, design: .rounded))
+                            .foregroundColor(.white.opacity(0.55))
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+                        
+                        Text(
+                            timerInterval: state.countdownStartDate...state.estimatedGoalDate,
+                            countsDown: true
+                        )
+                        .font(.system(size: 12, weight: .medium, design: .rounded))
+                        .monospacedDigit()
+                        .foregroundColor(.white.opacity(0.55))
+                        .lineLimit(1)
+                    }
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             
-            // 3. Rechts: Runder Stopp-Knopf (44pt Durchmesser, rotes Quadrat-Symbol ohne Text)
+            // 3. Rechts: Runder Stopp-Knopf (44pt Durchmesser)
             Button(intent: StopTasbihLiveActivityIntent()) {
                 Image(systemName: "stop.fill")
                     .font(.system(size: 15, weight: .bold))
@@ -224,6 +232,7 @@ private struct TasbihLiveActivityRowContent: View {
                     )
             }
             .buttonStyle(.plain)
+            .accessibilityLabel(Text(attributes.stopButtonTitle))
         }
     }
 }
@@ -245,7 +254,6 @@ struct TasbihLockScreenLiveActivityView: View {
 struct TasbihLiveActivityWidget: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: TasbihActivityAttributes.self) { context in
-            // Vollständige Sperrbildschirm-Darstellung (iPhone 11 Pro sowie alle iPhones mit/ohne Dynamic Island)
             TasbihLockScreenLiveActivityView(context: context)
         } dynamicIsland: { context in
             DynamicIsland {

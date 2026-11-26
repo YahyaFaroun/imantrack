@@ -192,9 +192,13 @@ struct L10n {
     }
 
     static func tr(_ key: String, _ lang: String) -> String {
-        let l = lang.lowercased()
+        let normalized = lang.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let baseLang = String(normalized.split(whereSeparator: { $0 == "-" || $0 == "_" }).first ?? Substring(normalized))
         guard let translationsForKey = translations[key] else { return key }
-        return translationsForKey[l] ?? translationsForKey["en"] ?? key
+        return translationsForKey[normalized]
+            ?? translationsForKey[baseLang]
+            ?? translationsForKey["en"]
+            ?? key
     }
 }
 
