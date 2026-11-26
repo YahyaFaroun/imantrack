@@ -1,0 +1,531 @@
+import Foundation
+import SwiftData
+#if os(iOS) && !SKIP
+import UIKit
+#endif
+
+// MARK: - Reine Rechenlogik (Zeitbasierter Zähler & Sperr-Grenzen a–d)
+
+struct TasbihLockCatchUpInput: Sendable, Equatable {
+    let startDate: Date
+    let unlockDate: Date
+    let explicitStopDate: Date?
+    let startCount: Int
+    let tempoPerMinute: Double
+    let dailyGoal: Int
+    let stopsAtDailyGoal: Bool
+    let didIslamicDayChange: Bool
+    let maghribBoundaryDate: Date?
+    let maxLockDuration: TimeInterval
+    let confirmationThreshold: TimeInterval
+    let maxCountLimit: Int
+
+    nonisolated init(
+        startDate: Date,
+        unlockDate: Date,
+        explicitStopDate: Date? = nil,
+        startCount: Int,
+        tempoPerMinute: Double,
+        dailyGoal: Int,
+        stopsAtDailyGoal: Bool = true,
+        didIslamicDayChange: Bool = false,
+        maghribBoundaryDate: Date? = nil,
+        maxLockDuration: TimeInterval = 30 * 60,
+        confirmationThreshold: TimeInterval = 5 * 60,
+        maxCountLimit: Int = 500_000
+    ) {
+        self.startDate = startDate
+        self.unlockDate = unlockDate
+        self.explicitStopDate = explicitStopDate
+        self.startCount = startCount
+        self.tempoPerMinute = tempoPerMinute
+        self.dailyGoal = dailyGoal
+        self.stopsAtDailyGoal = stopsAtDailyGoal
+        self.didIslamicDayChange = didIslamicDayChange
+        self.maghribBoundaryDate = maghribBoundaryDate
+        self.maxLockDuration = maxLockDuration
+        self.confirmationThreshold = confirmationThreshold
+        self.maxCountLimit = maxCountLimit
+    }
+}
+
+struct TasbihLockCatchUpResult: Sendable, Equatable {
+    let creditedToCurrentDay: Int
+    let creditedToPreviousDay: Int
+    let finalCurrentDayCount: Int
+    let lockedDurationSeconds: TimeInterval
+    let effectiveCountedSeconds: TimeInterval
+    let shouldStopCounter: Bool
+    let reachedDailyGoal: Bool
+    let reachedMaxLockDuration: Bool
+    let crossedMaghrib: Bool
+    let wasExplicitlyStopped: Bool
+    let shouldShowConfirmationDialog: Bool
+
+    nonisolated var totalCredited: Int {
+        creditedToCurrentDay + creditedToPreviousDay
+    }
+}
+
+enum TasbihLockCounter {
+    /// Umrechnung von Sekunden-Intervall pro Dhikr in Tempo (Dhikr pro Minute).
+    nonisolated static func tempoPerMinute(forInterval intervalSeconds: TimeInterval) -> Double {
+        60.0 / max(0.2, intervalSeconds)
+    }
+
+    /// Anzahl neu gezählter Dhikr aus vergangener Zeit: floor(vergangene Sekunden × Tempo / 60).
+    nonisolated static func addedCount(elapsedSeconds: TimeInterval, tempoPerMinute: Double) -> Int {
+        guard elapsedSeconds > 0, tempoPerMinute > 0 else { return 0 }
+        let raw = (elapsedSeconds * tempoPerMinute) / 60.0
+        // Kleines Epsilon gegen IEEE-754-Rundungsfehler bei exakten Vielfachen (z. B. 0.67 * (60 / 0.67) / 60)
+        return max(0, Int(floor(raw + 1e-9)))
+    }
+
+    /// Zeitbasierter Zählerstand: Startzählerstand + floor(vergangene Sekunden × Tempo / 60), gekappt bei maxCountLimit.
+    nonisolated static func countAt(
+        startCount: Int,
+        elapsedSeconds: TimeInterval,
+        tempoPerMinute: Double,
+        maxCountLimit: Int = 500_000
+    ) -> Int {
+        let safeStart = max(0, startCount)
+        let added = addedCount(elapsedSeconds: elapsedSeconds, tempoPerMinute: tempoPerMinute)
+        return min(safeStart + added, maxCountLimit)
+    }
+
+    /// Wertet die gutzuschreibende Zählung nach einer Display-Sperre inklusive aller Grenzen (a–d) aus.
+    nonisolated static func evaluateLockCatchUp(_ input: TasbihLockCatchUpInput) -> TasbihLockCatchUpResult {
+        let safeStartCount = max(0, input.startCount)
+        let safeGoal = max(1, input.dailyGoal)
+        let wasExplicitlyStopped = (input.explicitStopDate != nil)
+        let effectiveEndDate: Date = {
+            if let stop = input.explicitStopDate {
+                return min(input.unlockDate, stop)
+            }
+            return input.unlockDate
+        }()
+
+        let rawLockedSeconds = max(0, effectiveEndDate.timeIntervalSince(input.startDate))
+
+        // Grenze c: Islamischer Tageswechsel (Maghrib) während der Sperre
+        if input.didIslamicDayChange {
+            let preMaghribEnd: Date = {
+                if let maghrib = input.maghribBoundaryDate {
+                    return min(effectiveEndDate, maghrib)
+                }
+                return effectiveEndDate
+            }()
+            let rawPreMaghribSeconds = max(0, preMaghribEnd.timeIntervalSince(input.startDate))
+            let cappedPreMaghribSeconds = min(rawPreMaghribSeconds, input.maxLockDuration)
+            let reachedMaxDuration = rawPreMaghribSeconds >= input.maxLockDuration
+
+            let uncappedOldDayCount = countAt(
+                startCount: safeStartCount,
+                elapsedSeconds: cappedPreMaghribSeconds,
+                tempoPerMinute: input.tempoPerMinute,
+                maxCountLimit: input.maxCountLimit
+            )
+
+            let finalOldDayCount: Int
+            let reachedGoal: Bool
+            if input.stopsAtDailyGoal && safeStartCount < safeGoal && uncappedOldDayCount >= safeGoal {
+                finalOldDayCount = min(safeGoal, input.maxCountLimit)
+                reachedGoal = true
+            } else {
+                finalOldDayCount = uncappedOldDayCount
+                reachedGoal = false
+            }
+
+            let creditedOldDay = max(0, finalOldDayCount - safeStartCount)
+            let showConfirmation = rawLockedSeconds > input.confirmationThreshold && creditedOldDay > 0
+
+            return TasbihLockCatchUpResult(
+                creditedToCurrentDay: 0,
+                creditedToPreviousDay: creditedOldDay,
+                finalCurrentDayCount: 0,
+                lockedDurationSeconds: rawLockedSeconds,
+                effectiveCountedSeconds: cappedPreMaghribSeconds,
+                shouldStopCounter: true,
+                reachedDailyGoal: reachedGoal,
+                reachedMaxLockDuration: reachedMaxDuration,
+                crossedMaghrib: true,
+                wasExplicitlyStopped: wasExplicitlyStopped,
+                shouldShowConfirmationDialog: showConfirmation
+            )
+        }
+
+        // Grenze b: Höchstens 30 Minuten gesperrte Zeit anrechnen
+        let cappedSeconds = min(rawLockedSeconds, input.maxLockDuration)
+        let reachedMaxDuration = rawLockedSeconds >= input.maxLockDuration
+
+        let uncappedCount = countAt(
+            startCount: safeStartCount,
+            elapsedSeconds: cappedSeconds,
+            tempoPerMinute: input.tempoPerMinute,
+            maxCountLimit: input.maxCountLimit
+        )
+
+        // Grenze a: Nie über das Tagesziel hinaus zählen (falls unterhalb des Tagesziels gestartet und Stopp aktiv)
+        let finalCount: Int
+        let reachedGoal: Bool
+        if input.stopsAtDailyGoal && safeStartCount < safeGoal && uncappedCount >= safeGoal {
+            finalCount = min(safeGoal, input.maxCountLimit)
+            reachedGoal = true
+        } else {
+            finalCount = uncappedCount
+            reachedGoal = false
+        }
+
+        let credited = max(0, finalCount - safeStartCount)
+
+        // Grenze d: Sperre länger als 5 Minuten -> Bestätigungs-/Korrekturdialog zeigen
+        let showConfirmation = rawLockedSeconds > input.confirmationThreshold && credited > 0
+
+        let shouldStop = wasExplicitlyStopped || reachedMaxDuration || reachedGoal
+
+        return TasbihLockCatchUpResult(
+            creditedToCurrentDay: credited,
+            creditedToPreviousDay: 0,
+            finalCurrentDayCount: finalCount,
+            lockedDurationSeconds: rawLockedSeconds,
+            effectiveCountedSeconds: cappedSeconds,
+            shouldStopCounter: shouldStop,
+            reachedDailyGoal: reachedGoal,
+            reachedMaxLockDuration: reachedMaxDuration,
+            crossedMaghrib: false,
+            wasExplicitlyStopped: wasExplicitlyStopped,
+            shouldShowConfirmationDialog: showConfirmation
+        )
+    }
+}
+
+// MARK: - Persistenz für bestätigte Display-Sperren (Schutz bei App-Beendigung durch iOS)
+
+struct TasbihPersistedLockSession: Codable, Equatable {
+    let targetIdentifier: String
+    let lockStartTimestamp: TimeInterval
+    let startCount: Int
+    let sessionBaseCount: Int
+    let tempoPerMinute: Double
+    let dailyGoal: Int
+    let stopsAtDailyGoal: Bool
+    let trackingDateTimestamp: TimeInterval
+}
+
+struct TasbihPendingLockConfirmation: Codable, Equatable {
+    let targetIdentifier: String
+    let creditedCount: Int
+    let targetTrackingDateTimestamp: TimeInterval?
+}
+
+@MainActor
+enum TasbihLockSessionStore {
+    private static let sessionKey = "tasbih_confirmed_lock_session_v1"
+    private static let pendingConfirmationKey = "tasbih_pending_lock_confirmation_v1"
+    static let legacyActiveKey = "tasbih_bg_active"
+    static let explicitStoppedAtKey = "tasbih_bg_stopped_at"
+
+    static func markBackgroundUnclearActive() {
+        UserDefaults.standard.set(true, forKey: legacyActiveKey)
+    }
+
+    static func saveConfirmedLockSession(_ session: TasbihPersistedLockSession) {
+        let defaults = UserDefaults.standard
+        defaults.set(true, forKey: legacyActiveKey)
+        if let data = try? JSONEncoder().encode(session) {
+            defaults.set(data, forKey: sessionKey)
+        }
+    }
+
+    static func loadConfirmedLockSession() -> TasbihPersistedLockSession? {
+        guard let data = UserDefaults.standard.data(forKey: sessionKey) else { return nil }
+        return try? JSONDecoder().decode(TasbihPersistedLockSession.self, from: data)
+    }
+
+    static func consumeExplicitStopDate() -> Date? {
+        let defaults = UserDefaults.standard
+        let ts = defaults.double(forKey: explicitStoppedAtKey)
+        defaults.removeObject(forKey: explicitStoppedAtKey)
+        guard ts > 0 else { return nil }
+        return Date(timeIntervalSince1970: ts)
+    }
+
+    static func clearActiveSession() {
+        let defaults = UserDefaults.standard
+        defaults.set(false, forKey: legacyActiveKey)
+        defaults.removeObject(forKey: sessionKey)
+        defaults.removeObject(forKey: explicitStoppedAtKey)
+        // Alte Schlüssel aus früherem Versuch bereinigen
+        defaults.removeObject(forKey: "tasbih_bg_timestamp")
+        defaults.removeObject(forKey: "tasbih_bg_tracking_date")
+        defaults.removeObject(forKey: "tasbih_bg_interval")
+        defaults.removeObject(forKey: "tasbih_bg_target_id")
+        defaults.removeObject(forKey: "tasbih_bg_session_count")
+    }
+
+    static func savePendingConfirmation(_ confirmation: TasbihPendingLockConfirmation) {
+        if let data = try? JSONEncoder().encode(confirmation) {
+            UserDefaults.standard.set(data, forKey: pendingConfirmationKey)
+        }
+    }
+
+    static func consumePendingConfirmation(for targetIdentifier: String) -> TasbihPendingLockConfirmation? {
+        guard let data = UserDefaults.standard.data(forKey: pendingConfirmationKey),
+              let pending = try? JSONDecoder().decode(TasbihPendingLockConfirmation.self, from: data),
+              pending.targetIdentifier == targetIdentifier else {
+            return nil
+        }
+        UserDefaults.standard.removeObject(forKey: pendingConfirmationKey)
+        return pending
+    }
+
+    /// Stellt beim App-Neustart eine bestätigte Sperr-Sitzung wieder her, falls iOS die App während der Sperre beendet hat.
+    static func reconcileTerminatedLockSessionIfNeeded(
+        in modelContext: ModelContext,
+        solarManager: LocationAndSolarManager
+    ) {
+        guard let session = loadConfirmedLockSession() else {
+            // Sicherstellen, dass keine verwaisten alten Flags übrig bleiben
+            if UserDefaults.standard.bool(forKey: legacyActiveKey) {
+                clearActiveSession()
+            }
+            return
+        }
+
+        let explicitStopDate = consumeExplicitStopDate()
+        clearActiveSession()
+        TasbihLiveActivityManager.shared.endSession()
+
+        let now = Date()
+        solarManager.checkMaghribCountdownAndTransitions()
+
+        let lockStart = Date(timeIntervalSince1970: session.lockStartTimestamp)
+        let prevTrackingDate = Date(timeIntervalSince1970: session.trackingDateTimestamp)
+        let didDayChange = !Calendar.current.isDate(prevTrackingDate, inSameDayAs: solarManager.currentTrackingDate)
+
+        let maghribBoundary: Date? = {
+            guard didDayChange else { return nil }
+            if let m = solarManager.getMaghribDate(for: prevTrackingDate), m > lockStart {
+                return m
+            }
+            if let mBg = solarManager.getMaghribDate(for: lockStart), mBg > lockStart {
+                return mBg
+            }
+            return Calendar.current.date(byAdding: .day, value: 1, to: Calendar.current.startOfDay(for: prevTrackingDate))
+        }()
+
+        let result = TasbihLockCounter.evaluateLockCatchUp(
+            TasbihLockCatchUpInput(
+                startDate: lockStart,
+                unlockDate: now,
+                explicitStopDate: explicitStopDate,
+                startCount: session.startCount,
+                tempoPerMinute: session.tempoPerMinute,
+                dailyGoal: session.dailyGoal,
+                stopsAtDailyGoal: session.stopsAtDailyGoal,
+                didIslamicDayChange: didDayChange,
+                maghribBoundaryDate: maghribBoundary
+            )
+        )
+
+        let allRecords = (try? modelContext.fetch(FetchDescriptor<DailyRecord>())) ?? []
+
+        if result.crossedMaghrib {
+            if result.creditedToPreviousDay > 0 {
+                let oldRecord = DailyRecord.current(in: modelContext, allRecords: allRecords, date: prevTrackingDate)
+                applyCountDelta(result.creditedToPreviousDay, targetIdentifier: session.targetIdentifier, to: oldRecord)
+                try? modelContext.save()
+            }
+            if result.shouldShowConfirmationDialog {
+                savePendingConfirmation(
+                    TasbihPendingLockConfirmation(
+                        targetIdentifier: session.targetIdentifier,
+                        creditedCount: result.creditedToPreviousDay,
+                        targetTrackingDateTimestamp: prevTrackingDate.timeIntervalSince1970
+                    )
+                )
+            }
+        } else {
+            if result.creditedToCurrentDay > 0 {
+                let record = DailyRecord.current(in: modelContext, allRecords: allRecords, date: solarManager.currentTrackingDate)
+                applyCountDelta(result.creditedToCurrentDay, targetIdentifier: session.targetIdentifier, to: record)
+                try? modelContext.save()
+            }
+            if result.reachedDailyGoal {
+                AdhkarReminderManager.shared.scheduleReminders(container: modelContext.container)
+            }
+            if result.shouldShowConfirmationDialog {
+                savePendingConfirmation(
+                    TasbihPendingLockConfirmation(
+                        targetIdentifier: session.targetIdentifier,
+                        creditedCount: result.creditedToCurrentDay,
+                        targetTrackingDateTimestamp: nil
+                    )
+                )
+            }
+        }
+    }
+
+    static func applyCountDelta(_ delta: Int, targetIdentifier: String, to record: DailyRecord) {
+        guard delta != 0 else { return }
+        if targetIdentifier.hasPrefix("custom_") {
+            let customId = String(targetIdentifier.dropFirst("custom_".count))
+            let current = max(0, record.getCustomTasbihCount(for: customId))
+            let updated = min(max(0, current + delta), 500_000)
+            record.setCustomTasbihCount(for: customId, count: updated)
+        } else if targetIdentifier.hasPrefix("type_") {
+            let rawType = String(targetIdentifier.dropFirst("type_".count))
+            guard let category = TasbihCategory(rawValue: rawType) else { return }
+            switch category {
+            case .istighfar:
+                record.istighfarCount = min(max(0, max(0, record.istighfarCount) + delta), 500_000)
+            case .salawat:
+                record.salawatCount = min(max(0, max(0, record.salawatCount) + delta), 500_000)
+            case .subhanAllah:
+                record.subhanAllahCount = min(max(0, max(0, record.subhanAllahCount) + delta), 500_000)
+            case .alhamdulillah:
+                record.alhamdulillahCount = min(max(0, max(0, record.alhamdulillahCount) + delta), 500_000)
+            case .allahuAkbar:
+                record.allahuAkbarCount = min(max(0, max(0, record.allahuAkbarCount) + delta), 500_000)
+            case .laIlahaIllallah:
+                record.laIlahaIllallahCount = min(max(0, max(0, record.laIlahaIllallahCount) + delta), 500_000)
+            }
+        }
+    }
+}
+
+// MARK: - Hintergrund- & Display-Sperr-Erkennung (nur offizielle UIApplication-API)
+
+@MainActor
+final class TasbihLockController {
+    enum State: Equatable {
+        case none
+        case pausedUnclear
+        case locked
+        case leftApp
+    }
+
+    private(set) var state: State = .none
+    private(set) var activeSession: TasbihPersistedLockSession? = nil
+
+    #if os(iOS) && !SKIP
+    private var backgroundTaskID: UIBackgroundTaskIdentifier = .invalid
+    #endif
+    private var unclearWorkItem: DispatchWorkItem? = nil
+
+    /// Zeitfenster im Hintergrund, in dem auf UIApplication.protectedDataWillBecomeUnavailableNotification gewartet wird.
+    private let lockSignalGraceInterval: TimeInterval = 1.2
+
+    /// Wird aufgerufen, wenn der Übergang in den Hintergrund beginnt: Zustand "pausiert, unklar" + beginBackgroundTask.
+    func beginBackgroundUnclear(
+        session: TasbihPersistedLockSession,
+        onConfirmedLeftApp: @escaping @MainActor () -> Void
+    ) {
+        // Falls protectedDataWillBecomeUnavailableNotification bereits kurz zuvor (während .inactive) eintraf:
+        if state == .locked {
+            if activeSession == nil {
+                activeSession = session
+                TasbihLockSessionStore.saveConfirmedLockSession(session)
+            }
+            endBackgroundTaskIfNeeded()
+            return
+        }
+
+        cancelUnclearTimer()
+        endBackgroundTaskIfNeeded()
+
+        activeSession = session
+
+        #if os(iOS) && !SKIP
+        // Falls Protected Data bereits nicht mehr verfügbar ist, ist das Gerät schon gesperrt.
+        if !UIApplication.shared.isProtectedDataAvailable {
+            state = .locked
+            TasbihLockSessionStore.saveConfirmedLockSession(session)
+            return
+        }
+
+        state = .pausedUnclear
+        TasbihLockSessionStore.markBackgroundUnclearActive()
+
+        backgroundTaskID = UIApplication.shared.beginBackgroundTask(withName: "TasbihLockDetection") { [weak self] in
+            Task { @MainActor in
+                guard let self = self else { return }
+                if self.state == .pausedUnclear {
+                    await self.transitionToLeftApp(onConfirmedLeftApp: onConfirmedLeftApp)
+                } else {
+                    self.endBackgroundTaskIfNeeded()
+                }
+            }
+        }
+
+        let workItem = DispatchWorkItem { [weak self] in
+            Task { @MainActor in
+                guard let self = self, self.state == .pausedUnclear else { return }
+                if !UIApplication.shared.isProtectedDataAvailable {
+                    self.confirmLocked(fallbackSession: session)
+                } else {
+                    await self.transitionToLeftApp(onConfirmedLeftApp: onConfirmedLeftApp)
+                }
+            }
+        }
+        unclearWorkItem = workItem
+        DispatchQueue.main.asyncAfter(deadline: .now() + lockSignalGraceInterval, execute: workItem)
+        #else
+        state = .leftApp
+        onConfirmedLeftApp()
+        #endif
+    }
+
+    /// Wird ausschließlich durch UIApplication.protectedDataWillBecomeUnavailableNotification ausgelöst.
+    func confirmLocked(fallbackSession: TasbihPersistedLockSession?) {
+        cancelUnclearTimer()
+        let sessionToSave = activeSession ?? fallbackSession
+        activeSession = sessionToSave
+        state = .locked
+        if let sessionToSave {
+            TasbihLockSessionStore.saveConfirmedLockSession(sessionToSave)
+        }
+        endBackgroundTaskIfNeeded()
+    }
+
+    /// Beendet bei Rückkehr in den Vordergrund laufende Hintergrund-Tasks und gibt die gespeicherte Sitzung + Status zurück.
+    func consumeOnForegroundReturn() -> (state: State, session: TasbihPersistedLockSession?) {
+        cancelUnclearTimer()
+        endBackgroundTaskIfNeeded()
+        let current = (state: state, session: activeSession)
+        state = .none
+        activeSession = nil
+        return current
+    }
+
+    func reset() {
+        cancelUnclearTimer()
+        endBackgroundTaskIfNeeded()
+        state = .none
+        activeSession = nil
+    }
+
+    private func transitionToLeftApp(onConfirmedLeftApp: @escaping @MainActor () -> Void) async {
+        cancelUnclearTimer()
+        state = .leftApp
+        activeSession = nil
+        TasbihLockSessionStore.clearActiveSession()
+        onConfirmedLeftApp()
+        await TasbihLiveActivityManager.shared.endSessionAsync()
+        endBackgroundTaskIfNeeded()
+    }
+
+    private func cancelUnclearTimer() {
+        unclearWorkItem?.cancel()
+        unclearWorkItem = nil
+    }
+
+    private func endBackgroundTaskIfNeeded() {
+        #if os(iOS) && !SKIP
+        guard backgroundTaskID != .invalid else { return }
+        let taskToEnd = backgroundTaskID
+        backgroundTaskID = .invalid
+        UIApplication.shared.endBackgroundTask(taskToEnd)
+        #endif
+    }
+}

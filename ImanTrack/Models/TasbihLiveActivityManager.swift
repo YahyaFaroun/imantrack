@@ -217,13 +217,17 @@ final class TasbihLiveActivityManager {
     }
     
     func endSession() {
+        Task { @MainActor in
+            await endSessionAsync()
+        }
+    }
+    
+    func endSessionAsync() async {
         self.sessionStartDate = nil
         self.currentDhikrTitle = nil
         #if canImport(ActivityKit) && os(iOS)
-        Task { @MainActor in
-            for activity in Activity<TasbihActivityAttributes>.activities {
-                await activity.end(nil, dismissalPolicy: .immediate)
-            }
+        for activity in Activity<TasbihActivityAttributes>.activities {
+            await activity.end(nil, dismissalPolicy: .immediate)
         }
         #endif
     }

@@ -121,6 +121,10 @@ struct ContentView: View {
                 modelContext.insert(defaultSettings)
                 try? modelContext.save()
             }
+            TasbihLockSessionStore.reconcileTerminatedLockSessionIfNeeded(
+                in: modelContext,
+                solarManager: solarManager
+            )
         }
     }
 }
