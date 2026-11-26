@@ -246,7 +246,7 @@ let morgenAdhkar: [AdhkarItem] = [
         english: "I seek the forgiveness of Allah and repent to Him.",
         count: 100,
         linkedTasbihCategory: .istighfar
-        , quickInterval: 1.00, normalInterval: 1.32, slowInterval: 1.64),
+        , quickInterval: 1.15, normalInterval: 1.32, slowInterval: 1.64),
     // 24. A'udhu bikalimatillahit-tammati
     AdhkarItem(
         arabic: "أَعُوذُ بِكَلِمَاتِ اللَّهِ التَّامَّاتِ مِنْ شَرِّ مَا خَلَقَ",
@@ -263,7 +263,7 @@ let morgenAdhkar: [AdhkarItem] = [
         english: "O Allah, send blessings and peace upon our Prophet Muhammad.",
         count: 10,
         linkedTasbihCategory: .salawat
-        , quickInterval: 1.08, normalInterval: 1.40, slowInterval: 1.76),
+        , quickInterval: 1.25, normalInterval: 1.40, slowInterval: 1.76),
 ]
 
 let abendAdhkar: [AdhkarItem] = [
@@ -441,7 +441,7 @@ let abendAdhkar: [AdhkarItem] = [
         english: "I seek the forgiveness of Allah and repent to Him.",
         count: 100,
         linkedTasbihCategory: .istighfar
-        , quickInterval: 1.00, normalInterval: 1.32, slowInterval: 1.64),
+        , quickInterval: 1.15, normalInterval: 1.32, slowInterval: 1.64),
     // 22. A'udhu bikalimatillahit-tammati (Abend)
     AdhkarItem(
         arabic: "أَعُوذُ بِكَلِمَاتِ اللَّهِ التَّامَّاتِ مِنْ شَرِّ مَا خَلَقَ",
@@ -458,7 +458,7 @@ let abendAdhkar: [AdhkarItem] = [
         english: "O Allah, send blessings and peace upon our Prophet Muhammad.",
         count: 10,
         linkedTasbihCategory: .salawat
-    , quickInterval: 1.08, normalInterval: 1.40, slowInterval: 1.76)
+    , quickInterval: 1.25, normalInterval: 1.40, slowInterval: 1.76)
 ]
 
 let schlafAdhkar: [AdhkarItem] = [

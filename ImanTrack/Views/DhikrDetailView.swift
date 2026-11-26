@@ -212,18 +212,18 @@ struct DhikrDetailView: View {
         case .istighfar:
             guard selectedIndex < activeIstighfarCases.count else { return nil }
             switch activeIstighfarCases[selectedIndex] {
-            case .kurz: return TasbihIntervals(langsam: 1.08, normal: 0.67, schnell: 0.42)
-            case .extended: return TasbihIntervals(langsam: 1.51, normal: 1.15, schnell: 0.88)
-            case .gewaltig: return TasbihIntervals(langsam: 4.95, normal: 4.47, schnell: 4.04)
-            case .yunus: return TasbihIntervals(langsam: 4.00, normal: 3.44, schnell: 2.96)
-            case .lang: return TasbihIntervals(langsam: 13.45, normal: 11.88, schnell: 10.49)
+            case .kurz: return TasbihIntervals(langsam: 1.08, normal: 0.67, schnell: 0.55)
+            case .extended: return TasbihIntervals(langsam: 1.51, normal: 1.15, schnell: 1.00)
+            case .gewaltig: return TasbihIntervals(langsam: 4.95, normal: 4.47, schnell: 4.20)
+            case .yunus: return TasbihIntervals(langsam: 4.00, normal: 3.44, schnell: 3.18)
+            case .lang: return TasbihIntervals(langsam: 13.45, normal: 11.88, schnell: 11.10)
             }
         case .salawat:
             guard selectedIndex < activeSalawatCases.count else { return nil }
             switch activeSalawatCases[selectedIndex] {
-            case .waSallim: return TasbihIntervals(langsam: 2.20, normal: 1.78, schnell: 1.60)
-            case .kurz: return TasbihIntervals(langsam: 2.63, normal: 2.14, schnell: 1.95)
-            case .lang: return TasbihIntervals(langsam: 10.45, normal: 9.64, schnell: 8.89)
+            case .waSallim: return TasbihIntervals(langsam: 2.20, normal: 1.78, schnell: 1.68)
+            case .kurz: return TasbihIntervals(langsam: 2.63, normal: 2.14, schnell: 2.04)
+            case .lang: return TasbihIntervals(langsam: 10.45, normal: 9.64, schnell: 9.25)
             }
         case .subhanAllah:
             return TasbihIntervals(langsam: 3.28, normal: 2.94, schnell: 2.64)
