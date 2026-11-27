@@ -992,9 +992,10 @@ struct DhikrDetailView: View {
             handleLiveActivityStopRequest(stoppedAt: stoppedAt)
         }
         .onChange(of: effectiveLanguage) { _, _ in
-            updateInAppGoalCountdown()
+            let now = Date()
+            updateInAppGoalCountdown(at: now)
             if counterState == .running {
-                syncLiveActivity(isNewStart: false)
+                syncLiveActivity(at: now, countdownAnchor: runStartDate ?? now, isNewStart: false)
             }
         }
         .sheet(isPresented: $showInfoSheet) {
@@ -1071,13 +1072,18 @@ struct DhikrDetailView: View {
         return max(base, exact)
     }
     
-    private func syncLiveActivity(isNewStart: Bool, exactProgressOverride: Double? = nil) {
+    private func syncLiveActivity(
+        at anchorDate: Date,
+        countdownAnchor: Date? = nil,
+        isNewStart: Bool,
+        exactProgressOverride: Double? = nil
+    ) {
         guard counterState == .running && settings.tasbihAutoCount else { return }
-        let now = Date()
-        let maghrib = solarManager.getMaghribDate(for: now)
-        let exactCount = exactProgressOverride ?? currentExactProgressCount(at: now)
+        let maghrib = solarManager.getMaghribDate(for: anchorDate)
+        let exactCount = exactProgressOverride ?? currentExactProgressCount(at: anchorDate)
         if isNewStart {
             TasbihLiveActivityManager.shared.startSession(
+                anchorDate: anchorDate,
                 dhikrTitle: localizedTitle,
                 currentCount: getCurrentCount(),
                 exactProgressCount: exactCount,
@@ -1089,6 +1095,8 @@ struct DhikrDetailView: View {
             )
         } else {
             TasbihLiveActivityManager.shared.updateSession(
+                anchorDate: anchorDate,
+                countdownAnchor: countdownAnchor ?? anchorDate,
                 dhikrTitle: localizedTitle,
                 currentCount: getCurrentCount(),
                 exactProgressCount: exactCount,
@@ -1216,7 +1224,7 @@ struct DhikrDetailView: View {
         runTempoPerMinute = currentTempoPerMinute
         
         updateInAppGoalCountdown(at: now)
-        syncLiveActivity(isNewStart: !preserveExistingLiveActivity)
+        syncLiveActivity(at: now, countdownAnchor: now, isNewStart: !preserveExistingLiveActivity)
         #if os(iOS) && !SKIP
         UIApplication.shared.isIdleTimerDisabled = true
         #endif
@@ -1241,7 +1249,7 @@ struct DhikrDetailView: View {
         runStartSessionCount = sessionCount
         runTempoPerMinute = currentTempoPerMinute
         updateInAppGoalCountdown(at: now)
-        syncLiveActivity(isNewStart: false)
+        syncLiveActivity(at: now, countdownAnchor: now, isNewStart: false)
     }
     
     private func tickForegroundTimeBasedCounter(at now: Date) {
@@ -1288,8 +1296,10 @@ struct DhikrDetailView: View {
         
         try? modelContext.save()
         
-        if counterState == .running {
-            syncLiveActivity(isNewStart: false)
+        // Live Activity NICHT bei jedem Zähl-Tick aktualisieren (vermeidet ActivityKit-Throttling & verschobene Zeitintervalle),
+        // sondern im Vordergrund nur beim einmaligen Übergang auf "Ziel erreicht ✓".
+        if justReachedGoal && counterState == .running {
+            syncLiveActivity(at: now, countdownAnchor: anchorDate, isNewStart: false)
         }
     }
     
@@ -1311,23 +1321,33 @@ struct DhikrDetailView: View {
         guard settings.tasbihAutoCount else { return }
         guard counterState == .running || lockController.state == .pausedUnclear else { return }
         
-        let now = Date()
-        let exactAtLock = currentExactProgressCount(at: now)
         if autoTimer != nil {
+            // Fall A: Sperr-Signal traf bereits vor handleScenePhaseChange(.background) ein -> hier einmalig fest verankern
+            let now = Date()
+            let segmentStart = runStartDate ?? now
+            let exactAtLock = currentExactProgressCount(at: now)
             tickForegroundTimeBasedCounter(at: now)
             autoTimer?.invalidate()
             autoTimer = nil
             runStartDate = nil
             try? modelContext.save()
+            
+            let snapshot = makeCurrentLockSessionSnapshot(at: now)
+            lockController.confirmLocked(fallbackSession: snapshot)
+            
+            syncLiveActivity(
+                at: now,
+                countdownAnchor: segmentStart,
+                isNewStart: false,
+                exactProgressOverride: max(Double(getCurrentCount()), exactAtLock)
+            )
+        } else {
+            // Fall B: handleScenePhaseChange(.background) hat Zähler, Snapshot und Live Activity bereits beim Sperren verankert,
+            // und protectedDataWillBecomeUnavailableNotification trifft erst Sekunden später beim Ausgehen des Displays ein.
+            // KEIN erneutes syncLiveActivity mit neuem Date() aufrufen, damit Countdown/Laufzeit nicht zurückspringen!
+            let fallback = makeCurrentLockSessionSnapshot(at: Date())
+            lockController.confirmLocked(fallbackSession: fallback)
         }
-        
-        syncLiveActivity(
-            isNewStart: false,
-            exactProgressOverride: max(Double(getCurrentCount()), exactAtLock)
-        )
-        
-        let fallback = makeCurrentLockSessionSnapshot(at: now)
-        lockController.confirmLocked(fallbackSession: fallback)
     }
     
     private func restorePersistedLockStateOnAppearIfNeeded() {
@@ -1468,7 +1488,9 @@ struct DhikrDetailView: View {
         case .background:
             updateProximityMonitoring(forceDisable: true)
             guard counterState == .running && settings.tasbihAutoCount else { return }
+            guard lockController.state != .locked, autoTimer != nil else { return }
             let now = Date()
+            let segmentStart = runStartDate ?? now
             let exactAtBg = currentExactProgressCount(at: now)
             // Zählerstand bis zum Hintergrund-Eintritt exakt berechnen und sofort in SwiftData speichern
             tickForegroundTimeBasedCounter(at: now)
@@ -1477,8 +1499,10 @@ struct DhikrDetailView: View {
             runStartDate = nil
             try? modelContext.save()
             
-            // Live Activity beim Sperren mit frischen Start-/Ziel-/Auto-Stopp-Zeitpunkten aktualisieren
+            // Live Activity einmalig beim Sperren mit den festen Anker-Zeitpunkten aktualisieren
             syncLiveActivity(
+                at: now,
+                countdownAnchor: segmentStart,
                 isNewStart: false,
                 exactProgressOverride: max(Double(getCurrentCount()), exactAtBg)
             )
@@ -1796,9 +1820,6 @@ struct DhikrDetailView: View {
                     }
                 }
             }
-        }
-        if counterState == .running {
-            syncLiveActivity(isNewStart: false)
         }
     }
     

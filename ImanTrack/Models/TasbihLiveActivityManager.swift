@@ -5,8 +5,26 @@ import ActivityKit
 #endif
 import AppIntents
 
+public struct TasbihLiveActivityIntervals: Equatable, Sendable {
+    public let progressInterval: ClosedRange<Date>
+    public let countdownInterval: ClosedRange<Date>
+    public let sessionElapsedInterval: ClosedRange<Date>
+
+    public nonisolated init(
+        progressInterval: ClosedRange<Date>,
+        countdownInterval: ClosedRange<Date>,
+        sessionElapsedInterval: ClosedRange<Date>
+    ) {
+        self.progressInterval = progressInterval
+        self.countdownInterval = countdownInterval
+        self.sessionElapsedInterval = sessionElapsedInterval
+    }
+}
+
 public struct TasbihActivityAttributes: ActivityAttributes {
     public struct ContentState: Codable, Hashable {
+        public var stateSequence: Int
+        public var stateCreatedAt: Date
         public var dhikrTitle: String
         public var currentCount: Int
         public var goalCount: Int
@@ -18,6 +36,7 @@ public struct TasbihActivityAttributes: ActivityAttributes {
         public var goalReachedTitle: String
         public var isGoalReached: Bool
         public var sessionStartDate: Date
+        public var sessionTimerEndDate: Date
         public var progressStartDate: Date
         public var countdownStartDate: Date
         public var estimatedGoalDate: Date
@@ -25,6 +44,8 @@ public struct TasbihActivityAttributes: ActivityAttributes {
         public var intervalSeconds: Double
         
         public init(
+            stateSequence: Int,
+            stateCreatedAt: Date,
             dhikrTitle: String,
             currentCount: Int,
             goalCount: Int,
@@ -36,12 +57,15 @@ public struct TasbihActivityAttributes: ActivityAttributes {
             goalReachedTitle: String,
             isGoalReached: Bool,
             sessionStartDate: Date,
+            sessionTimerEndDate: Date,
             progressStartDate: Date,
             countdownStartDate: Date,
             estimatedGoalDate: Date,
             autoStopDate: Date,
             intervalSeconds: Double
         ) {
+            self.stateSequence = stateSequence
+            self.stateCreatedAt = stateCreatedAt
             self.dhikrTitle = dhikrTitle
             self.currentCount = currentCount
             self.goalCount = goalCount
@@ -53,23 +77,43 @@ public struct TasbihActivityAttributes: ActivityAttributes {
             self.goalReachedTitle = goalReachedTitle
             self.isGoalReached = isGoalReached
             self.sessionStartDate = sessionStartDate
+            self.sessionTimerEndDate = sessionTimerEndDate
             self.progressStartDate = progressStartDate
             self.countdownStartDate = countdownStartDate
             self.estimatedGoalDate = estimatedGoalDate
             self.autoStopDate = autoStopDate
             self.intervalSeconds = intervalSeconds
         }
+
+        /// Berechnet alle Zeitbereiche ausschließlich aus den festen Zeitpunkten im ContentState/Attributes (ohne Date()/.now).
+        public nonisolated func resolvedIntervals(attributesSessionStart: Date? = nil) -> TasbihLiveActivityIntervals {
+            let fixedSessionStart = attributesSessionStart ?? sessionStartDate
+            let fixedSessionEnd = max(fixedSessionStart.addingTimeInterval(1.0), sessionTimerEndDate)
+            let fixedProgressEnd = max(progressStartDate.addingTimeInterval(1.0), estimatedGoalDate)
+            let fixedCountdownEnd = max(countdownStartDate.addingTimeInterval(1.0), estimatedGoalDate)
+            return TasbihLiveActivityIntervals(
+                progressInterval: progressStartDate...fixedProgressEnd,
+                countdownInterval: countdownStartDate...fixedCountdownEnd,
+                sessionElapsedInterval: fixedSessionStart...fixedSessionEnd
+            )
+        }
     }
     
     public var dhikrTitle: String
     public var stopButtonTitle: String
+    public var sessionStartDate: Date
+    public var sessionTimerEndDate: Date
     
     public init(
         dhikrTitle: String,
-        stopButtonTitle: String
+        stopButtonTitle: String,
+        sessionStartDate: Date,
+        sessionTimerEndDate: Date
     ) {
         self.dhikrTitle = dhikrTitle
         self.stopButtonTitle = stopButtonTitle
+        self.sessionStartDate = sessionStartDate
+        self.sessionTimerEndDate = sessionTimerEndDate
     }
 }
 
@@ -109,8 +153,10 @@ final class TasbihLiveActivityManager {
     /// Wird gesetzt, sobald der Nutzer die Live Activity auf dem Sperrbildschirm wegwischt (.dismissed).
     /// Unterdrückt nur das erneute Erzeugen/Aktualisieren der Anzeige in der laufenden Session – die Zählung läuft unverändert weiter.
     private(set) var isDismissedForCurrentSession: Bool = false
+    private var nextStateSequence: Int = 0
     private var stateObservationTask: Task<Void, Never>? = nil
     private var pendingStartTask: Task<Void, Never>? = nil
+    private var pendingUpdateTask: Task<Void, Never>? = nil
     
     init() {}
     
@@ -120,8 +166,20 @@ final class TasbihLiveActivityManager {
         formatter.groupingSeparator = "."
         return formatter.string(from: NSNumber(value: num)) ?? "\(num)"
     }
+
+    /// Verhindert, dass ein verspätet verarbeiteter älterer (oder identischer doppelter) ContentState angewendet wird.
+    nonisolated static func shouldApplyUpdate(
+        current: TasbihActivityAttributes.ContentState,
+        candidate: TasbihActivityAttributes.ContentState
+    ) -> Bool {
+        if candidate.stateSequence != current.stateSequence {
+            return candidate.stateSequence > current.stateSequence
+        }
+        return candidate.stateCreatedAt > current.stateCreatedAt
+    }
     
     func startSession(
+        anchorDate: Date,
         dhikrTitle: String,
         currentCount: Int,
         exactProgressCount: Double? = nil,
@@ -132,16 +190,21 @@ final class TasbihLiveActivityManager {
         language: String
     ) {
         pendingStartTask?.cancel()
+        pendingUpdateTask?.cancel()
+        pendingUpdateTask = nil
         stateObservationTask?.cancel()
         stateObservationTask = nil
         isDismissedForCurrentSession = false
         
-        let now = Date()
-        self.sessionStartDate = now
+        nextStateSequence += 1
+        let sequence = nextStateSequence
+        self.sessionStartDate = anchorDate
         
         let state = Self.makeContentState(
-            now: now,
-            sessionStart: now,
+            sequence: sequence,
+            now: anchorDate,
+            sessionStart: anchorDate,
+            countdownStart: anchorDate,
             dhikrTitle: dhikrTitle,
             currentCount: currentCount,
             exactProgressCount: exactProgressCount,
@@ -154,7 +217,9 @@ final class TasbihLiveActivityManager {
         
         let attributes = TasbihActivityAttributes(
             dhikrTitle: dhikrTitle,
-            stopButtonTitle: L10n.tr("tasbih_live_stop", language)
+            stopButtonTitle: L10n.tr("tasbih_live_stop", language),
+            sessionStartDate: state.sessionStartDate,
+            sessionTimerEndDate: state.sessionTimerEndDate
         )
         
         #if canImport(ActivityKit) && os(iOS)
@@ -173,13 +238,17 @@ final class TasbihLiveActivityManager {
                 )
                 self?.observeActivityDismissal(activity)
             } catch {
+                #if DEBUG
                 print("[TasbihLiveActivity] Failed to start Live Activity: \(error)")
+                #endif
             }
         }
         #endif
     }
     
     func updateSession(
+        anchorDate: Date,
+        countdownAnchor: Date? = nil,
         dhikrTitle: String,
         currentCount: Int,
         exactProgressCount: Double? = nil,
@@ -191,13 +260,34 @@ final class TasbihLiveActivityManager {
     ) {
         guard !isDismissedForCurrentSession else { return }
         
+        nextStateSequence += 1
+        let sequence = nextStateSequence
+        let sessStart = self.sessionStartDate ?? anchorDate
+        
+        // ContentState synchron mit den festen Anker-Zeitpunkten erzeugen (KEIN Date() im async Task!)
+        let state = Self.makeContentState(
+            sequence: sequence,
+            now: anchorDate,
+            sessionStart: sessStart,
+            countdownStart: countdownAnchor ?? anchorDate,
+            dhikrTitle: dhikrTitle,
+            currentCount: currentCount,
+            exactProgressCount: exactProgressCount,
+            goalCount: goalCount,
+            tempoPerMinute: tempoPerMinute,
+            maxBackgroundDuration: maxBackgroundDuration,
+            maghribDate: maghribDate,
+            language: language
+        )
+        
         #if canImport(ActivityKit) && os(iOS)
         guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
         let startTask = pendingStartTask
+        pendingUpdateTask?.cancel()
         
-        Task { @MainActor [weak self] in
+        pendingUpdateTask = Task { @MainActor [weak self] in
             await startTask?.value
-            guard let self = self, !self.isDismissedForCurrentSession else { return }
+            guard !Task.isCancelled, let self = self, !self.isDismissedForCurrentSession else { return }
             
             guard let active = Activity<TasbihActivityAttributes>.activities.first(where: {
                 $0.activityState == .active || $0.activityState == .stale
@@ -205,20 +295,10 @@ final class TasbihLiveActivityManager {
                 return
             }
             
-            let now = Date()
-            let sessStart = self.sessionStartDate ?? now
-            let state = Self.makeContentState(
-                now: now,
-                sessionStart: sessStart,
-                dhikrTitle: dhikrTitle,
-                currentCount: currentCount,
-                exactProgressCount: exactProgressCount,
-                goalCount: goalCount,
-                tempoPerMinute: tempoPerMinute,
-                maxBackgroundDuration: maxBackgroundDuration,
-                maghribDate: maghribDate,
-                language: language
-            )
+            guard Self.shouldApplyUpdate(current: active.content.state, candidate: state) else {
+                return
+            }
+            
             let content = ActivityContent(state: state, staleDate: state.autoStopDate)
             await active.update(content)
         }
@@ -238,6 +318,8 @@ final class TasbihLiveActivityManager {
     func endSessionAsync() async {
         pendingStartTask?.cancel()
         pendingStartTask = nil
+        pendingUpdateTask?.cancel()
+        pendingUpdateTask = nil
         stateObservationTask?.cancel()
         stateObservationTask = nil
         self.sessionStartDate = nil
@@ -267,8 +349,10 @@ final class TasbihLiveActivityManager {
     #endif
     
     static func makeContentState(
+        sequence: Int = 1,
         now: Date,
         sessionStart: Date,
+        countdownStart: Date? = nil,
         dhikrTitle: String,
         currentCount: Int,
         exactProgressCount: Double? = nil,
@@ -305,6 +389,7 @@ final class TasbihLiveActivityManager {
             earliestStop = maghrib
         }
         let safeSessionStart = min(sessionStart, now)
+        let sessionTimerEnd = safeSessionStart.addingTimeInterval(12 * 3600)
         let safeAutoStop = max(now.addingTimeInterval(1.0), earliestStop)
         
         let progressStart: Date
@@ -327,9 +412,12 @@ final class TasbihLiveActivityManager {
         }
         
         let safeProgressStart = min(progressStart, now)
+        let safeCountdownStart = min(countdownStart ?? now, now)
         let safeGoalEnd = max(now.addingTimeInterval(1.0), estimatedGoalEnd)
         
         return TasbihActivityAttributes.ContentState(
+            stateSequence: sequence,
+            stateCreatedAt: now,
             dhikrTitle: dhikrTitle,
             currentCount: safeCount,
             goalCount: safeGoal,
@@ -341,8 +429,9 @@ final class TasbihLiveActivityManager {
             goalReachedTitle: goalReachedTitle,
             isGoalReached: isGoalReached,
             sessionStartDate: safeSessionStart,
+            sessionTimerEndDate: sessionTimerEnd,
             progressStartDate: safeProgressStart,
-            countdownStartDate: now,
+            countdownStartDate: safeCountdownStart,
             estimatedGoalDate: safeGoalEnd,
             autoStopDate: safeAutoStop,
             intervalSeconds: safeInterval

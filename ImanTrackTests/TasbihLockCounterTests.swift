@@ -398,6 +398,116 @@ struct TasbihLockCounterTests {
         )
     }
 
+    @Test @MainActor func sameContentStateProducesIdenticalTimerIntervalsAcrossDifferentPointsInTime() async throws {
+        let fixedAnchor = Date(timeIntervalSince1970: 1_700_000_000)
+        let stateBelowGoal = TasbihLiveActivityManager.makeContentState(
+            sequence: 1,
+            now: fixedAnchor,
+            sessionStart: fixedAnchor,
+            countdownStart: fixedAnchor,
+            dhikrTitle: "Istighfar",
+            currentCount: 28,
+            exactProgressCount: 28.0,
+            goalCount: 500,
+            tempoPerMinute: 60.0,
+            maxBackgroundDuration: 30 * 60,
+            maghribDate: nil,
+            language: "de"
+        )
+        let attributes = TasbihActivityAttributes(
+            dhikrTitle: "Istighfar",
+            stopButtonTitle: "Stopp",
+            sessionStartDate: stateBelowGoal.sessionStartDate,
+            sessionTimerEndDate: stateBelowGoal.sessionTimerEndDate
+        )
+
+        // Zeitpunkt 1: unmittelbar beim Erzeugen
+        let intervalsAtT0 = stateBelowGoal.resolvedIntervals(attributesSessionStart: attributes.sessionStartDate)
+
+        // Echte verstrichene Echtzeit + JSON-Serialisierung (wie beim Neuzeichnen auf dem aufgeweckten Sperrbildschirm)
+        try await Task.sleep(nanoseconds: 50_000_000)
+        let encoded = try JSONEncoder().encode(stateBelowGoal)
+        let decodedOnWake = try JSONDecoder().decode(TasbihActivityAttributes.ContentState.self, from: encoded)
+        let intervalsAtWake1 = decodedOnWake.resolvedIntervals(attributesSessionStart: attributes.sessionStartDate)
+
+        try await Task.sleep(nanoseconds: 50_000_000)
+        let intervalsAtWake2 = decodedOnWake.resolvedIntervals(attributesSessionStart: attributes.sessionStartDate)
+
+        // Alle drei Zeitbereiche müssen zu jedem späteren Zeitpunkt exakt identisch sein (kein Date()/.now beim Zeichnen)
+        #expect(intervalsAtT0 == intervalsAtWake1)
+        #expect(intervalsAtWake1 == intervalsAtWake2)
+        #expect(intervalsAtWake2.progressInterval == fixedAnchor.addingTimeInterval(-28)...fixedAnchor.addingTimeInterval(472))
+        #expect(intervalsAtWake2.countdownInterval == fixedAnchor...fixedAnchor.addingTimeInterval(472))
+        #expect(intervalsAtWake2.sessionElapsedInterval == fixedAnchor...fixedAnchor.addingTimeInterval(12 * 3600))
+
+        // Gleicher Test für "Ziel erreicht ✓" (Sitzungsuhr darf beim Aufwecken niemals auf 0 zurückspringen)
+        let sessionStart = fixedAnchor.addingTimeInterval(-125)
+        let stateGoalReached = TasbihLiveActivityManager.makeContentState(
+            sequence: 2,
+            now: fixedAnchor,
+            sessionStart: sessionStart,
+            countdownStart: fixedAnchor,
+            dhikrTitle: "Salawat",
+            currentCount: 520,
+            exactProgressCount: 520.0,
+            goalCount: 500,
+            tempoPerMinute: 60.0,
+            maxBackgroundDuration: 30 * 60,
+            maghribDate: nil,
+            language: "de"
+        )
+        let reachedIntervals1 = stateGoalReached.resolvedIntervals(attributesSessionStart: sessionStart)
+        let encodedReached = try JSONEncoder().encode(stateGoalReached)
+        let decodedReached = try JSONDecoder().decode(TasbihActivityAttributes.ContentState.self, from: encodedReached)
+        let reachedIntervals2 = decodedReached.resolvedIntervals(attributesSessionStart: sessionStart)
+
+        #expect(reachedIntervals1 == reachedIntervals2)
+        #expect(reachedIntervals2.sessionElapsedInterval.lowerBound == sessionStart)
+    }
+
+    @Test @MainActor func startAndLockIntervalsStayInvariantWithoutTempoChangeAndStaleContentStateIsRejected() {
+        let tStart = Date(timeIntervalSince1970: 1_700_000_000)
+        let startState = TasbihLiveActivityManager.makeContentState(
+            sequence: 1,
+            now: tStart,
+            sessionStart: tStart,
+            countdownStart: tStart,
+            dhikrTitle: "Istighfar",
+            currentCount: 28,
+            exactProgressCount: 28.0,
+            goalCount: 500,
+            tempoPerMinute: 60.0,
+            maxBackgroundDuration: 30 * 60,
+            maghribDate: nil,
+            language: "de"
+        )
+
+        // 35 Sekunden später wird das Display gesperrt (ohne Tempo-Wechsel -> Zählerstand exakt 28 + 35 = 63)
+        let tLock = tStart.addingTimeInterval(35)
+        let lockState = TasbihLiveActivityManager.makeContentState(
+            sequence: 2,
+            now: tLock,
+            sessionStart: tStart,
+            countdownStart: tStart,
+            dhikrTitle: "Istighfar",
+            currentCount: 63,
+            exactProgressCount: 63.0,
+            goalCount: 500,
+            tempoPerMinute: 60.0,
+            maxBackgroundDuration: 30 * 60,
+            maghribDate: nil,
+            language: "de"
+        )
+
+        // Selbst wenn iOS beim Aufwecken den älteren Start-State zeichnen sollte, sind alle drei Zeitbereiche identisch:
+        #expect(startState.resolvedIntervals(attributesSessionStart: tStart) == lockState.resolvedIntervals(attributesSessionStart: tStart))
+
+        // Und falls ein älterer State verspätet ankommt, blockiert shouldApplyUpdate ihn zuverlässig:
+        #expect(TasbihLiveActivityManager.shouldApplyUpdate(current: lockState, candidate: startState) == false)
+        #expect(TasbihLiveActivityManager.shouldApplyUpdate(current: lockState, candidate: lockState) == false)
+        #expect(TasbihLiveActivityManager.shouldApplyUpdate(current: startState, candidate: lockState) == true)
+    }
+
     @Test @MainActor func translationsJsonHasAll11LanguagesAndMatchingPlaceholders() throws {
         let supportedLanguages = ["de", "en", "ar", "tr", "id", "ms", "fr", "es", "ur", "ru", "bn"]
         let placeholderRegex = try NSRegularExpression(pattern: "%(?:\\d+\\$)?(?:lld|ld|\\.\\d+f|[@dfs])")

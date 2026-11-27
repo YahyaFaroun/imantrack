@@ -3,8 +3,26 @@ import WidgetKit
 import SwiftUI
 import AppIntents
 
+public struct TasbihLiveActivityIntervals: Equatable, Sendable {
+    public let progressInterval: ClosedRange<Date>
+    public let countdownInterval: ClosedRange<Date>
+    public let sessionElapsedInterval: ClosedRange<Date>
+
+    public nonisolated init(
+        progressInterval: ClosedRange<Date>,
+        countdownInterval: ClosedRange<Date>,
+        sessionElapsedInterval: ClosedRange<Date>
+    ) {
+        self.progressInterval = progressInterval
+        self.countdownInterval = countdownInterval
+        self.sessionElapsedInterval = sessionElapsedInterval
+    }
+}
+
 public struct TasbihActivityAttributes: ActivityAttributes {
     public struct ContentState: Codable, Hashable {
+        public var stateSequence: Int
+        public var stateCreatedAt: Date
         public var dhikrTitle: String
         public var currentCount: Int
         public var goalCount: Int
@@ -16,6 +34,7 @@ public struct TasbihActivityAttributes: ActivityAttributes {
         public var goalReachedTitle: String
         public var isGoalReached: Bool
         public var sessionStartDate: Date
+        public var sessionTimerEndDate: Date
         public var progressStartDate: Date
         public var countdownStartDate: Date
         public var estimatedGoalDate: Date
@@ -23,6 +42,8 @@ public struct TasbihActivityAttributes: ActivityAttributes {
         public var intervalSeconds: Double
         
         public init(
+            stateSequence: Int,
+            stateCreatedAt: Date,
             dhikrTitle: String,
             currentCount: Int,
             goalCount: Int,
@@ -34,12 +55,15 @@ public struct TasbihActivityAttributes: ActivityAttributes {
             goalReachedTitle: String,
             isGoalReached: Bool,
             sessionStartDate: Date,
+            sessionTimerEndDate: Date,
             progressStartDate: Date,
             countdownStartDate: Date,
             estimatedGoalDate: Date,
             autoStopDate: Date,
             intervalSeconds: Double
         ) {
+            self.stateSequence = stateSequence
+            self.stateCreatedAt = stateCreatedAt
             self.dhikrTitle = dhikrTitle
             self.currentCount = currentCount
             self.goalCount = goalCount
@@ -51,23 +75,43 @@ public struct TasbihActivityAttributes: ActivityAttributes {
             self.goalReachedTitle = goalReachedTitle
             self.isGoalReached = isGoalReached
             self.sessionStartDate = sessionStartDate
+            self.sessionTimerEndDate = sessionTimerEndDate
             self.progressStartDate = progressStartDate
             self.countdownStartDate = countdownStartDate
             self.estimatedGoalDate = estimatedGoalDate
             self.autoStopDate = autoStopDate
             self.intervalSeconds = intervalSeconds
         }
+
+        /// Berechnet alle Zeitbereiche ausschließlich aus den festen Zeitpunkten im ContentState/Attributes (ohne Date()/.now).
+        public nonisolated func resolvedIntervals(attributesSessionStart: Date? = nil) -> TasbihLiveActivityIntervals {
+            let fixedSessionStart = attributesSessionStart ?? sessionStartDate
+            let fixedSessionEnd = max(fixedSessionStart.addingTimeInterval(1.0), sessionTimerEndDate)
+            let fixedProgressEnd = max(progressStartDate.addingTimeInterval(1.0), estimatedGoalDate)
+            let fixedCountdownEnd = max(countdownStartDate.addingTimeInterval(1.0), estimatedGoalDate)
+            return TasbihLiveActivityIntervals(
+                progressInterval: progressStartDate...fixedProgressEnd,
+                countdownInterval: countdownStartDate...fixedCountdownEnd,
+                sessionElapsedInterval: fixedSessionStart...fixedSessionEnd
+            )
+        }
     }
     
     public var dhikrTitle: String
     public var stopButtonTitle: String
+    public var sessionStartDate: Date
+    public var sessionTimerEndDate: Date
     
     public init(
         dhikrTitle: String,
-        stopButtonTitle: String
+        stopButtonTitle: String,
+        sessionStartDate: Date,
+        sessionTimerEndDate: Date
     ) {
         self.dhikrTitle = dhikrTitle
         self.stopButtonTitle = stopButtonTitle
+        self.sessionStartDate = sessionStartDate
+        self.sessionTimerEndDate = sessionTimerEndDate
     }
 }
 
@@ -106,18 +150,19 @@ private enum WidgetTheme {
 }
 
 private struct TasbihLiveProgressRingView: View {
-    let state: TasbihActivityAttributes.ContentState
+    let progressInterval: ClosedRange<Date>
+    let isGoalReached: Bool
     let diameter: CGFloat
     let lineWidth: CGFloat
     
     var body: some View {
         ZStack {
-            if state.isGoalReached {
+            if isGoalReached {
                 Circle()
                     .stroke(WidgetTheme.islamicGreen, lineWidth: lineWidth)
             } else {
                 ProgressView(
-                    timerInterval: state.progressStartDate...state.estimatedGoalDate,
+                    timerInterval: progressInterval,
                     countsDown: false,
                     label: { EmptyView() },
                     currentValueLabel: { EmptyView() }
@@ -135,10 +180,13 @@ private struct TasbihLiveActivityRowContent: View {
     let state: TasbihActivityAttributes.ContentState
     
     var body: some View {
+        let intervals = state.resolvedIntervals(attributesSessionStart: attributes.sessionStartDate)
+        
         HStack(alignment: .center, spacing: 12) {
             // 1. Links: Live-Fortschrittsring bis zum Tagesziel (54pt)
             TasbihLiveProgressRingView(
-                state: state,
+                progressInterval: intervals.progressInterval,
+                isGoalReached: state.isGoalReached,
                 diameter: 54,
                 lineWidth: 5
             )
@@ -183,14 +231,16 @@ private struct TasbihLiveActivityRowContent: View {
                             .foregroundColor(.white.opacity(0.45))
                         
                         Text(
-                            timerInterval: state.sessionStartDate...state.autoStopDate,
-                            countsDown: false
+                            timerInterval: intervals.sessionElapsedInterval,
+                            pauseTime: nil,
+                            countsDown: false,
+                            showsHours: false
                         )
                         .font(.system(size: 11.5, weight: .medium, design: .rounded))
                         .monospacedDigit()
                         .foregroundColor(.white.opacity(0.55))
                         .lineLimit(1)
-                        .frame(width: 40, alignment: .leading)
+                        .fixedSize(horizontal: true, vertical: false)
                     }
                 } else {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
@@ -202,7 +252,8 @@ private struct TasbihLiveActivityRowContent: View {
                             .fixedSize(horizontal: true, vertical: false)
                         
                         Text(
-                            timerInterval: state.countdownStartDate...state.estimatedGoalDate,
+                            timerInterval: intervals.countdownInterval,
+                            pauseTime: nil,
                             countsDown: true
                         )
                         .font(.system(size: 22, weight: .bold, design: .rounded))
@@ -271,8 +322,10 @@ struct TasbihLiveActivityWidget: Widget {
                     .padding(.vertical, 4)
                 }
             } compactLeading: {
+                let intervals = context.state.resolvedIntervals(attributesSessionStart: context.attributes.sessionStartDate)
                 TasbihLiveProgressRingView(
-                    state: context.state,
+                    progressInterval: intervals.progressInterval,
+                    isGoalReached: context.state.isGoalReached,
                     diameter: 20,
                     lineWidth: 2.5
                 )
@@ -282,8 +335,10 @@ struct TasbihLiveActivityWidget: Widget {
                         .font(.system(size: 12, weight: .bold))
                         .foregroundColor(WidgetTheme.islamicGreen)
                 } else {
+                    let intervals = context.state.resolvedIntervals(attributesSessionStart: context.attributes.sessionStartDate)
                     Text(
-                        timerInterval: context.state.countdownStartDate...context.state.estimatedGoalDate,
+                        timerInterval: intervals.countdownInterval,
+                        pauseTime: nil,
                         countsDown: true
                     )
                     .font(.system(size: 12, weight: .semibold, design: .rounded))
@@ -294,8 +349,10 @@ struct TasbihLiveActivityWidget: Widget {
                     .frame(maxWidth: 52)
                 }
             } minimal: {
+                let intervals = context.state.resolvedIntervals(attributesSessionStart: context.attributes.sessionStartDate)
                 TasbihLiveProgressRingView(
-                    state: context.state,
+                    progressInterval: intervals.progressInterval,
+                    isGoalReached: context.state.isGoalReached,
                     diameter: 20,
                     lineWidth: 2.5
                 )
