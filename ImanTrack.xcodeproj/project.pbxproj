@@ -175,28 +175,6 @@
 			productReference = B1EE49AF2F976E840079F465 /* ImanTrack.app */;
 			productType = "com.apple.product-type.application";
 		};
-		B1EE49E22F976E860079F465 /* ImanTrackWidgets */ = {
-			isa = PBXNativeTarget;
-			buildConfigurationList = B1EE49E82F976E860079F465 /* Build configuration list for PBXNativeTarget "ImanTrackWidgets" */;
-			buildPhases = (
-				B1EE49E32F976E860079F465 /* Sources */,
-				B1EE49E42F976E860079F465 /* Frameworks */,
-				B1EE49E52F976E860079F465 /* Resources */,
-			);
-			buildRules = (
-			);
-			dependencies = (
-			);
-			fileSystemSynchronizedGroups = (
-				B1EE49E12F976E860079F465 /* ImanTrackWidgets */,
-			);
-			name = ImanTrackWidgets;
-			packageProductDependencies = (
-			);
-			productName = ImanTrackWidgets;
-			productReference = B1EE49E02F976E860079F465 /* ImanTrackWidgets.appex */;
-			productType = "com.apple.product-type.app-extension";
-		};
 		B1EE49BD2F976E860079F465 /* ImanTrackTests */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = B1EE49D52F976E860079F465 /* Build configuration list for PBXNativeTarget "ImanTrackTests" */;
@@ -242,6 +220,28 @@
 			productName = ImanTrackUITests;
 			productReference = B1EE49C82F976E860079F465 /* ImanTrackUITests.xctest */;
 			productType = "com.apple.product-type.bundle.ui-testing";
+		};
+		B1EE49E22F976E860079F465 /* ImanTrackWidgets */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = B1EE49E82F976E860079F465 /* Build configuration list for PBXNativeTarget "ImanTrackWidgets" */;
+			buildPhases = (
+				B1EE49E32F976E860079F465 /* Sources */,
+				B1EE49E42F976E860079F465 /* Frameworks */,
+				B1EE49E52F976E860079F465 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				B1EE49E12F976E860079F465 /* ImanTrackWidgets */,
+			);
+			name = ImanTrackWidgets;
+			packageProductDependencies = (
+			);
+			productName = ImanTrackWidgets;
+			productReference = B1EE49E02F976E860079F465 /* ImanTrackWidgets.appex */;
+			productType = "com.apple.product-type.app-extension";
 		};
 /* End PBXNativeTarget section */
 
@@ -521,7 +521,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = ImanTrack/ImanTrack.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 22;
+				CURRENT_PROJECT_VERSION = 24;
 				DEVELOPMENT_TEAM = MKRGR7XP74;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -539,7 +539,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 3.1.0;
+				MARKETING_VERSION = 3.2.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.yahyafaroun.ImanTrack;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
@@ -559,7 +559,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = ImanTrack/ImanTrack.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 22;
+				CURRENT_PROJECT_VERSION = 24;
 				DEVELOPMENT_TEAM = MKRGR7XP74;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -577,7 +577,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 3.1.0;
+				MARKETING_VERSION = 3.2.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.yahyafaroun.ImanTrack;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
@@ -678,7 +678,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 22;
+				CURRENT_PROJECT_VERSION = 24;
 				DEVELOPMENT_TEAM = MKRGR7XP74;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = "ImanTrackWidgets-Info.plist";
@@ -690,7 +690,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = 3.1.0;
+				MARKETING_VERSION = 3.2.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.yahyafaroun.ImanTrack.Widgets;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
@@ -708,7 +708,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 22;
+				CURRENT_PROJECT_VERSION = 24;
 				DEVELOPMENT_TEAM = MKRGR7XP74;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = "ImanTrackWidgets-Info.plist";
@@ -720,7 +720,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = 3.1.0;
+				MARKETING_VERSION = 3.2.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.yahyafaroun.ImanTrack.Widgets;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
@@ -755,15 +755,6 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
-		B1EE49E82F976E860079F465 /* Build configuration list for PBXNativeTarget "ImanTrackWidgets" */ = {
-			isa = XCConfigurationList;
-			buildConfigurations = (
-				B1EE49E62F976E860079F465 /* Debug */,
-				B1EE49E72F976E860079F465 /* Release */,
-			);
-			defaultConfigurationIsVisible = 0;
-			defaultConfigurationName = Release;
-		};
 		B1EE49D52F976E860079F465 /* Build configuration list for PBXNativeTarget "ImanTrackTests" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
@@ -778,6 +769,15 @@
 			buildConfigurations = (
 				B1EE49D92F976E860079F465 /* Debug */,
 				B1EE49DA2F976E860079F465 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		B1EE49E82F976E860079F465 /* Build configuration list for PBXNativeTarget "ImanTrackWidgets" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				B1EE49E62F976E860079F465 /* Debug */,
+				B1EE49E72F976E860079F465 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

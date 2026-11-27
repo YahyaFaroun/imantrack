@@ -2,6 +2,12 @@ import SwiftUI
 import SwiftData
 import CoreText
 
+#if !DEBUG
+/// Unterdrückt sämtliche Debug-Konsolenausgaben (`print(...)`) im gesamten Modul in Release-Builds.
+@inline(__always)
+nonisolated func print(_ items: Any..., separator: String = " ", terminator: String = "\n") {}
+#endif
+
 @main
 struct ImanTrackApp: App {
     @Environment(\.scenePhase) private var scenePhase
@@ -11,6 +17,7 @@ struct ImanTrackApp: App {
         registerFonts()
         UserSettings.ensureSingleInstance(in: sharedModelContainer.mainContext, logStartupSummary: true)
         
+        #if DEBUG
         // Liste alle registrierten Custom Fonts im Konsolenlog auf
         for family in UIFont.familyNames {
             let names = UIFont.fontNames(forFamilyName: family)
@@ -20,6 +27,7 @@ struct ImanTrackApp: App {
                 }
             }
         }
+        #endif
 
     }
 

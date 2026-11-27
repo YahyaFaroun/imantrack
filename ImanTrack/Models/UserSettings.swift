@@ -300,9 +300,11 @@ final class UserSettings {
             let created = UserSettings()
             context.insert(created)
             try? context.save()
+            #if DEBUG
             if logStartupSummary {
                 print("[UserSettings] Startup-Check: 0 Einträge gefunden -> 1 neuen UserSettings-Datensatz angelegt.")
             }
+            #endif
             return created
         }
         
@@ -320,9 +322,11 @@ final class UserSettings {
             if didInitTimestamps {
                 try? context.save()
             }
+            #if DEBUG
             if logStartupSummary {
                 print("[UserSettings] Startup-Check: Exakt 1 UserSettings-Datensatz vorhanden (keine Duplikate).")
             }
+            #endif
             return single
         }
         
@@ -375,7 +379,9 @@ final class UserSettings {
         }
         try? context.save()
         
+        #if DEBUG
         print("[UserSettings] Startup-Check: WARNUNG – \(fetched.count) UserSettings-Datensätze gefunden! Ältesten behalten, Werte des zuletzt geänderten übernommen und \(duplicateCount) Duplikat(e) gelöscht.")
+        #endif
         return oldest
     }
     

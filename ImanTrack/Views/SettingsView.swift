@@ -139,9 +139,10 @@ struct SettingsView: View {
                 
                 // Version Footer
                 Section {
+                    let appVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "3.2.0"
                     HStack {
                         Spacer()
-                        Text("ImanTrack · Version 2.1.0")
+                        Text("ImanTrack · Version \(appVersion)")
                             .font(.footnote)
                             .foregroundColor(.secondary)
                         Spacer()
