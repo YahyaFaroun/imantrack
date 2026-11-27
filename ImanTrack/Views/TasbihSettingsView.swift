@@ -21,6 +21,7 @@ struct TasbihSettingsView: View {
     @State private var tasbihPocketModeEnabled: Bool = true
     @State private var tasbihVibrationEnabled: Bool = true
     @State private var tasbihVibrationStrength: Int = 0
+    @State private var tasbihBeadClickEnabled: Bool = false
     @State private var areLiveActivitiesEnabled: Bool = true
     
     @State private var istighfarEnabled: Bool = true
@@ -88,6 +89,9 @@ struct TasbihSettingsView: View {
                     }
                     .padding(.vertical, 4)
                 }
+                
+                Toggle(L10n.tr("tasbih_bead_click", language), isOn: $tasbihBeadClickEnabled)
+                    .onChange(of: tasbihBeadClickEnabled) { _, _ in saveSettings() }
             }
             
             Section(header: Text(L10n.tr("tasbih_live_activities_header", language))) {
@@ -257,6 +261,7 @@ struct TasbihSettingsView: View {
                 tasbihPocketModeEnabled = s.tasbihPocketModeEnabled
                 tasbihVibrationEnabled = s.tasbihVibrationEnabled
                 tasbihVibrationStrength = s.tasbihVibrationStrength
+                tasbihBeadClickEnabled = s.tasbihBeadClickEnabled
                 
                 istighfarEnabled = s.istighfarEnabled
                 istighfarGoal = s.istighfarGoal
@@ -376,6 +381,7 @@ struct TasbihSettingsView: View {
         s.tasbihPocketModeEnabled = tasbihPocketModeEnabled
         s.tasbihVibrationEnabled = tasbihVibrationEnabled
         s.tasbihVibrationStrength = tasbihVibrationStrength
+        s.tasbihBeadClickEnabled = tasbihBeadClickEnabled
         
         s.istighfarEnabled = istighfarEnabled
         s.istighfarGoal = istighfarGoal

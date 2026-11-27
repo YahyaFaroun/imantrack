@@ -35,6 +35,7 @@ public struct TasbihActivityAttributes: ActivityAttributes {
         public var goalInPrefix: String
         public var goalReachedTitle: String
         public var isGoalReached: Bool
+        public var isLiveCountingActive: Bool
         public var sessionStartDate: Date
         public var sessionTimerEndDate: Date
         public var progressStartDate: Date
@@ -56,6 +57,7 @@ public struct TasbihActivityAttributes: ActivityAttributes {
             goalInPrefix: String,
             goalReachedTitle: String,
             isGoalReached: Bool,
+            isLiveCountingActive: Bool = false,
             sessionStartDate: Date,
             sessionTimerEndDate: Date,
             progressStartDate: Date,
@@ -76,6 +78,7 @@ public struct TasbihActivityAttributes: ActivityAttributes {
             self.goalInPrefix = goalInPrefix
             self.goalReachedTitle = goalReachedTitle
             self.isGoalReached = isGoalReached
+            self.isLiveCountingActive = isLiveCountingActive
             self.sessionStartDate = sessionStartDate
             self.sessionTimerEndDate = sessionTimerEndDate
             self.progressStartDate = progressStartDate
@@ -185,6 +188,7 @@ final class TasbihLiveActivityManager {
         exactProgressCount: Double? = nil,
         goalCount: Int,
         tempoPerMinute: Double,
+        isLiveCountingActive: Bool = false,
         maxBackgroundDuration: TimeInterval,
         maghribDate: Date?,
         language: String
@@ -210,6 +214,7 @@ final class TasbihLiveActivityManager {
             exactProgressCount: exactProgressCount,
             goalCount: goalCount,
             tempoPerMinute: tempoPerMinute,
+            isLiveCountingActive: isLiveCountingActive,
             maxBackgroundDuration: maxBackgroundDuration,
             maghribDate: maghribDate,
             language: language
@@ -249,11 +254,14 @@ final class TasbihLiveActivityManager {
     func updateSession(
         anchorDate: Date,
         countdownAnchor: Date? = nil,
+        intervalAnchorDate: Date? = nil,
+        intervalAnchorExactCount: Double? = nil,
         dhikrTitle: String,
         currentCount: Int,
         exactProgressCount: Double? = nil,
         goalCount: Int,
         tempoPerMinute: Double,
+        isLiveCountingActive: Bool = false,
         maxBackgroundDuration: TimeInterval,
         maghribDate: Date?,
         language: String
@@ -270,11 +278,14 @@ final class TasbihLiveActivityManager {
             now: anchorDate,
             sessionStart: sessStart,
             countdownStart: countdownAnchor ?? anchorDate,
+            intervalAnchorDate: intervalAnchorDate,
+            intervalAnchorExactCount: intervalAnchorExactCount,
             dhikrTitle: dhikrTitle,
             currentCount: currentCount,
             exactProgressCount: exactProgressCount,
             goalCount: goalCount,
             tempoPerMinute: tempoPerMinute,
+            isLiveCountingActive: isLiveCountingActive,
             maxBackgroundDuration: maxBackgroundDuration,
             maghribDate: maghribDate,
             language: language
@@ -353,11 +364,14 @@ final class TasbihLiveActivityManager {
         now: Date,
         sessionStart: Date,
         countdownStart: Date? = nil,
+        intervalAnchorDate: Date? = nil,
+        intervalAnchorExactCount: Double? = nil,
         dhikrTitle: String,
         currentCount: Int,
         exactProgressCount: Double? = nil,
         goalCount: Int,
         tempoPerMinute: Double,
+        isLiveCountingActive: Bool = false,
         maxBackgroundDuration: TimeInterval,
         maghribDate: Date?,
         language: String
@@ -394,26 +408,30 @@ final class TasbihLiveActivityManager {
         
         let progressStart: Date
         let estimatedGoalEnd: Date
+        let originDate = intervalAnchorDate ?? now
         
         if !isGoalReached {
-            let effectiveExact = min(
-                max(Double(safeCount), exactProgressCount ?? Double(safeCount)),
-                Double(safeGoal) - 0.01
-            )
+            let rawExact: Double
+            if let anchorExact = intervalAnchorExactCount {
+                rawExact = anchorExact
+            } else {
+                rawExact = max(Double(safeCount), exactProgressCount ?? Double(safeCount))
+            }
+            let effectiveExact = min(max(0.0, rawExact), Double(safeGoal) - 0.01)
             let remainingCounts = max(0.01, Double(safeGoal) - effectiveExact)
             let secondsToGoal = (remainingCounts * 60.0) / safeTempo
             let elapsedVirtualSeconds = (effectiveExact * 60.0) / safeTempo
             
-            progressStart = now.addingTimeInterval(-elapsedVirtualSeconds)
-            estimatedGoalEnd = now.addingTimeInterval(max(1.0, secondsToGoal))
+            progressStart = originDate.addingTimeInterval(-elapsedVirtualSeconds)
+            estimatedGoalEnd = originDate.addingTimeInterval(max(1.0, secondsToGoal))
         } else {
             progressStart = safeSessionStart
             estimatedGoalEnd = safeAutoStop
         }
         
-        let safeProgressStart = min(progressStart, now)
-        let safeCountdownStart = min(countdownStart ?? now, now)
-        let safeGoalEnd = max(now.addingTimeInterval(1.0), estimatedGoalEnd)
+        let safeProgressStart = min(progressStart, originDate)
+        let safeCountdownStart = min(countdownStart ?? originDate, originDate)
+        let safeGoalEnd = max(safeCountdownStart.addingTimeInterval(1.0), estimatedGoalEnd)
         
         return TasbihActivityAttributes.ContentState(
             stateSequence: sequence,
@@ -428,6 +446,7 @@ final class TasbihLiveActivityManager {
             goalInPrefix: goalInPrefix,
             goalReachedTitle: goalReachedTitle,
             isGoalReached: isGoalReached,
+            isLiveCountingActive: isLiveCountingActive,
             sessionStartDate: safeSessionStart,
             sessionTimerEndDate: sessionTimerEnd,
             progressStartDate: safeProgressStart,

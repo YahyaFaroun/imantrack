@@ -399,8 +399,13 @@ enum TasbihLockSessionStore {
         if result.crossedMaghrib {
             if result.creditedToPreviousDay > 0 {
                 let oldRecord = DailyRecord.current(in: modelContext, allRecords: allRecords, date: prevTrackingDate)
-                applyCountDelta(result.creditedToPreviousDay, targetIdentifier: session.targetIdentifier, to: oldRecord)
-                try? modelContext.save()
+                let expectedOldFinal = min(max(0, session.startCount) + result.creditedToPreviousDay, 500_000)
+                let alreadyOnOld = readCount(targetIdentifier: session.targetIdentifier, from: oldRecord)
+                let remainingDelta = max(0, expectedOldFinal - alreadyOnOld)
+                if remainingDelta > 0 {
+                    applyCountDelta(remainingDelta, targetIdentifier: session.targetIdentifier, to: oldRecord)
+                    try? modelContext.save()
+                }
             }
             if result.shouldShowConfirmationDialog {
                 savePendingConfirmation(
@@ -414,8 +419,12 @@ enum TasbihLockSessionStore {
         } else {
             if result.creditedToCurrentDay > 0 {
                 let record = DailyRecord.current(in: modelContext, allRecords: allRecords, date: solarManager.currentTrackingDate)
-                applyCountDelta(result.creditedToCurrentDay, targetIdentifier: session.targetIdentifier, to: record)
-                try? modelContext.save()
+                let alreadyOnCurrent = readCount(targetIdentifier: session.targetIdentifier, from: record)
+                let remainingDelta = max(0, result.finalCurrentDayCount - alreadyOnCurrent)
+                if remainingDelta > 0 {
+                    applyCountDelta(remainingDelta, targetIdentifier: session.targetIdentifier, to: record)
+                    try? modelContext.save()
+                }
             }
             if result.reachedDailyGoal {
                 AdhkarReminderManager.shared.scheduleReminders(container: modelContext.container)
@@ -430,6 +439,25 @@ enum TasbihLockSessionStore {
                 )
             }
         }
+    }
+
+    static func readCount(targetIdentifier: String, from record: DailyRecord) -> Int {
+        if targetIdentifier.hasPrefix("custom_") {
+            let customId = String(targetIdentifier.dropFirst("custom_".count))
+            return max(0, record.getCustomTasbihCount(for: customId))
+        } else if targetIdentifier.hasPrefix("type_") {
+            let rawType = String(targetIdentifier.dropFirst("type_".count))
+            guard let category = TasbihCategory(rawValue: rawType) else { return 0 }
+            switch category {
+            case .istighfar: return max(0, record.istighfarCount)
+            case .salawat: return max(0, record.salawatCount)
+            case .subhanAllah: return max(0, record.subhanAllahCount)
+            case .alhamdulillah: return max(0, record.alhamdulillahCount)
+            case .allahuAkbar: return max(0, record.allahuAkbarCount)
+            case .laIlahaIllallah: return max(0, record.laIlahaIllallahCount)
+            }
+        }
+        return 0
     }
 
     static func applyCountDelta(_ delta: Int, targetIdentifier: String, to record: DailyRecord) {

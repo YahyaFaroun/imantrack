@@ -5641,5 +5641,27 @@
     "so": "Demi shaashadda jeebka dhexdiisa",
     "sw": "Zima skrini mfukoni",
     "uz": "Cho'ntakda ekranni o'chirish"
+  },
+  "tasbih_bead_click": {
+    "de": "Perlen-Klick",
+    "en": "Bead Click",
+    "ar": "صوت نقرة المسبحة",
+    "tr": "Tesbih Tıkırtısı",
+    "id": "Suara Klik Tasbih",
+    "ms": "Bunyi Klik Tasbih",
+    "fr": "Clic de perle",
+    "es": "Clic de cuenta",
+    "ur": "تسبیح کلک آواز",
+    "ru": "Щелчок бусин",
+    "bn": "তাসবিহ ক্লিক শব্দ",
+    "fa": "صدای کلیک تسبیح",
+    "ha": "Sautin Tasbaha",
+    "jv": "Swara Klik Tasbih",
+    "ku": "Dengê klîka tesbîhê",
+    "pa": "ਤਸਬੀਹ ਕਲਿੱਕ ਆਵਾਜ਼",
+    "ps": "د تسبیح ټک غږ",
+    "so": "Dhawaqa Tusbah",
+    "sw": "Sauti ya Tasbihi",
+    "uz": "Tasbeh chertish ovozi"
   }
 }

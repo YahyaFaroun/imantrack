@@ -33,6 +33,7 @@ public struct TasbihActivityAttributes: ActivityAttributes {
         public var goalInPrefix: String
         public var goalReachedTitle: String
         public var isGoalReached: Bool
+        public var isLiveCountingActive: Bool
         public var sessionStartDate: Date
         public var sessionTimerEndDate: Date
         public var progressStartDate: Date
@@ -54,6 +55,7 @@ public struct TasbihActivityAttributes: ActivityAttributes {
             goalInPrefix: String,
             goalReachedTitle: String,
             isGoalReached: Bool,
+            isLiveCountingActive: Bool = false,
             sessionStartDate: Date,
             sessionTimerEndDate: Date,
             progressStartDate: Date,
@@ -74,6 +76,7 @@ public struct TasbihActivityAttributes: ActivityAttributes {
             self.goalInPrefix = goalInPrefix
             self.goalReachedTitle = goalReachedTitle
             self.isGoalReached = isGoalReached
+            self.isLiveCountingActive = isLiveCountingActive
             self.sessionStartDate = sessionStartDate
             self.sessionTimerEndDate = sessionTimerEndDate
             self.progressStartDate = progressStartDate
@@ -204,7 +207,50 @@ private struct TasbihLiveActivityRowContent: View {
                         .lineLimit(1)
                 }
                 
-                if state.isGoalReached {
+                if state.isLiveCountingActive {
+                    // Perlen-Klick aktiv (App bleibt gesperrt wach): große weiße Zahl = aktueller Zählerstand (max. 1x/s aktualisiert),
+                    // darunter klein grau "Ziel in h:mm:ss" bzw. "Ziel erreicht ✓".
+                    Text(state.formattedCount)
+                        .font(.system(size: 24, weight: .bold, design: .rounded))
+                        .monospacedDigit()
+                        .foregroundColor(.white)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                        .contentTransition(.numericText())
+                    
+                    if state.isGoalReached {
+                        HStack(alignment: .firstTextBaseline, spacing: 4) {
+                            Text(state.goalReachedTitle)
+                                .font(.system(size: 12, weight: .medium, design: .rounded))
+                                .foregroundColor(.white.opacity(0.55))
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.8)
+                            
+                            Text("✓")
+                                .font(.system(size: 12, weight: .bold, design: .rounded))
+                                .foregroundColor(WidgetTheme.islamicGreen)
+                        }
+                    } else {
+                        HStack(alignment: .firstTextBaseline, spacing: 4) {
+                            Text(state.goalInPrefix)
+                                .font(.system(size: 12, weight: .medium, design: .rounded))
+                                .foregroundColor(.white.opacity(0.55))
+                                .lineLimit(1)
+                                .fixedSize(horizontal: true, vertical: false)
+                            
+                            Text(
+                                timerInterval: intervals.countdownInterval,
+                                pauseTime: nil,
+                                countsDown: true,
+                                showsHours: true
+                            )
+                            .font(.system(size: 12, weight: .medium, design: .rounded))
+                            .monospacedDigit()
+                            .foregroundColor(.white.opacity(0.55))
+                            .lineLimit(1)
+                        }
+                    }
+                } else if state.isGoalReached {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         Text(state.goalReachedTitle)
                             .font(.system(size: 20, weight: .bold, design: .rounded))
@@ -330,7 +376,16 @@ struct TasbihLiveActivityWidget: Widget {
                     lineWidth: 2.5
                 )
             } compactTrailing: {
-                if context.state.isGoalReached {
+                if context.state.isLiveCountingActive {
+                    Text(context.state.formattedCount)
+                        .font(.system(size: 12, weight: .bold, design: .rounded))
+                        .monospacedDigit()
+                        .foregroundColor(.white)
+                        .lineLimit(1)
+                        .multilineTextAlignment(.trailing)
+                        .contentTransition(.numericText())
+                        .frame(maxWidth: 52)
+                } else if context.state.isGoalReached {
                     Image(systemName: "checkmark")
                         .font(.system(size: 12, weight: .bold))
                         .foregroundColor(WidgetTheme.islamicGreen)

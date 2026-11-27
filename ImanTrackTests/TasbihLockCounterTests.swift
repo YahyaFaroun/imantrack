@@ -1,5 +1,6 @@
 import Testing
 import Foundation
+import AVFoundation
 import SwiftData
 @testable import ImanTrack
 
@@ -506,6 +507,152 @@ struct TasbihLockCounterTests {
         #expect(TasbihLiveActivityManager.shouldApplyUpdate(current: lockState, candidate: startState) == false)
         #expect(TasbihLiveActivityManager.shouldApplyUpdate(current: lockState, candidate: lockState) == false)
         #expect(TasbihLiveActivityManager.shouldApplyUpdate(current: startState, candidate: lockState) == true)
+    }
+
+    @Test @MainActor func beadClickDefaultSettingAudioAssetAndSessionDeactivationLifecycle() {
+        // 1. Standardmäßig ausgeschaltet ("Perlen-Klick" Standard: aus) + Übersetzung vorhanden
+        let freshSettings = UserSettings()
+        #expect(freshSettings.tasbihBeadClickEnabled == false)
+        #expect(L10n.tr("tasbih_bead_click", "de") == "Perlen-Klick")
+        #expect(L10n.tr("tasbih_bead_click", "en") == "Bead Click")
+
+        // 2. Audiodatei im Bundle vorhanden und maximal 100 ms lang
+        let duration = TasbihBeadClickPlayer.bundledClickDurationSeconds()
+        #expect(duration != nil)
+        if let duration {
+            #expect(duration > 0.01)
+            #expect(duration <= 0.100)
+        }
+
+        // 3. Audio-Session-Lebenszyklus: .playback + .mixWithOthers nur während Lauf aktiv, nach stopSession() sofort aus
+        let player = TasbihBeadClickPlayer()
+        #expect(player.isSessionActive == false)
+        #expect(player.isEngineRunning == false)
+
+        player.startSession()
+        #expect(player.isSessionActive == true)
+        #expect(player.isEngineRunning == true)
+        #expect(player.configuredCategory == .playback)
+        #expect(player.configuredOptions.contains(.mixWithOthers) == true)
+
+        let beforeClicks = player.clickPlayCount
+        player.playClick()
+        #expect(player.clickPlayCount == beforeClicks + 1)
+
+        // Sofortige Deaktivierung beim Stoppen (Akku-Schutz)
+        player.stopSession()
+        #expect(player.isSessionActive == false)
+        #expect(player.isEngineRunning == false)
+        #expect(player.configuredCategory == nil)
+
+        // Nach Stopp darf kein Klick mehr abgespielt werden
+        player.playClick()
+        #expect(player.clickPlayCount == beforeClicks + 1)
+    }
+
+    @Test @MainActor func liveActivityUpdateThrottlerBundlesRapidClicksToAtMostOnePerSecond() {
+        let throttler = TasbihLiveActivityUpdateThrottler(minimumInterval: 1.0)
+        let t0 = Date(timeIntervalSince1970: 1_700_000_000)
+        var sentUpdates: [(count: Int, time: Date)] = []
+
+        // 1. Erster Klick bei t = 0.00s -> sofort gesendet
+        throttler.submit(count: 101, now: t0, scheduleAsync: false) { c, t in
+            sentUpdates.append((c, t))
+        }
+        #expect(sentUpdates.count == 1)
+        #expect(sentUpdates.last?.count == 101)
+
+        // 2. Schnelle Klicks bei t = 0.55s (102) und t = 0.90s (103) innerhalb von 1 Sekunde -> werden gebündelt, noch nicht gesendet
+        throttler.submit(count: 102, now: t0.addingTimeInterval(0.55), scheduleAsync: false) { c, t in
+            sentUpdates.append((c, t))
+        }
+        throttler.submit(count: 103, now: t0.addingTimeInterval(0.90), scheduleAsync: false) { c, t in
+            sentUpdates.append((c, t))
+        }
+        #expect(sentUpdates.count == 1)
+
+        // Vor Ablauf der Sekunde (t = 0.95s) noch keine Aussendung
+        throttler.flushPendingIfDue(at: t0.addingTimeInterval(0.95))
+        #expect(sentUpdates.count == 1)
+
+        // Nach exakt 1.00s wird genau EIN gebündeltes Update mit dem neuesten Stand (103) gesendet (102 übersprungen)
+        throttler.flushPendingIfDue(at: t0.addingTimeInterval(1.00))
+        #expect(sentUpdates.count == 2)
+        #expect(sentUpdates.last?.count == 103)
+
+        // Unveränderter Stand (103) erzeugt kein unnötiges Update
+        throttler.submit(count: 103, now: t0.addingTimeInterval(2.50), scheduleAsync: false) { c, t in
+            sentUpdates.append((c, t))
+        }
+        #expect(sentUpdates.count == 2)
+    }
+
+    @Test @MainActor func beadClickLiveActivityModeShowsLiveCountWithoutIntervalDriftAndLockedVibrationUsesSystemSound() {
+        let t0 = Date(timeIntervalSince1970: 1_700_000_000)
+
+        let startLiveState = TasbihLiveActivityManager.makeContentState(
+            sequence: 1,
+            now: t0,
+            sessionStart: t0,
+            countdownStart: t0,
+            intervalAnchorDate: t0,
+            intervalAnchorExactCount: 1_028.0,
+            dhikrTitle: "Istighfar",
+            currentCount: 1_028,
+            goalCount: 2_000,
+            tempoPerMinute: 60.0,
+            isLiveCountingActive: true,
+            maxBackgroundDuration: 30 * 60,
+            maghribDate: nil,
+            language: "de"
+        )
+
+        let fiveSecondsLaterState = TasbihLiveActivityManager.makeContentState(
+            sequence: 2,
+            now: t0.addingTimeInterval(5),
+            sessionStart: t0,
+            countdownStart: t0,
+            intervalAnchorDate: t0,
+            intervalAnchorExactCount: 1_028.0,
+            dhikrTitle: "Istighfar",
+            currentCount: 1_033,
+            goalCount: 2_000,
+            tempoPerMinute: 60.0,
+            isLiveCountingActive: true,
+            maxBackgroundDuration: 30 * 60,
+            maghribDate: nil,
+            language: "de"
+        )
+
+        #expect(startLiveState.isLiveCountingActive == true)
+        #expect(startLiveState.formattedCount == "1.028")
+        #expect(fiveSecondsLaterState.formattedCount == "1.033")
+        // Countdown- und Ring-Zeitbereich bleiben trotz sekündlicher Zähler-Updates exakt identisch (kein Springen)
+        #expect(startLiveState.resolvedIntervals(attributesSessionStart: t0) == fiveSecondsLaterState.resolvedIntervals(attributesSessionStart: t0))
+
+        // Ohne Perlen-Klick bleibt isLiveCountingActive == false (bisheriges Verhalten unverändert)
+        let classicState = TasbihLiveActivityManager.makeContentState(
+            sequence: 3,
+            now: t0,
+            sessionStart: t0,
+            countdownStart: t0,
+            dhikrTitle: "Istighfar",
+            currentCount: 28,
+            goalCount: 500,
+            tempoPerMinute: 60.0,
+            maxBackgroundDuration: 30 * 60,
+            maghribDate: nil,
+            language: "de"
+        )
+        #expect(classicState.isLiveCountingActive == false)
+
+        // Gesperrter Vibrationspfad verwendet AudioServicesPlaySystemSound(kSystemSoundID_Vibrate) -> gibt true zurück
+        let usedSystemVibrate = VibrationHelper.triggerCountHaptic(
+            strength: 0,
+            isAuto: true,
+            forceBackgroundSystemVibrate: true
+        )
+        #expect(usedSystemVibrate == true)
     }
 
     @Test @MainActor func translationsJsonHasAll11LanguagesAndMatchingPlaceholders() throws {
