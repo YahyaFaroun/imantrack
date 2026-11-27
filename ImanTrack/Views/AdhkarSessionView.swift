@@ -486,8 +486,9 @@ struct AdhkarSessionView: View {
             }
             
             #if os(iOS) && !SKIP
-            let impact = UIImpactFeedbackGenerator(style: isAuto ? .light : .medium)
-            impact.impactOccurred()
+            if settingsList.first?.tasbihVibrationEnabled ?? true {
+                VibrationHelper.triggerCountHaptic(strength: settingsList.first?.tasbihVibrationStrength ?? 0, isAuto: isAuto)
+            }
             #endif
             
             if let category = item.linkedTasbihCategory {
