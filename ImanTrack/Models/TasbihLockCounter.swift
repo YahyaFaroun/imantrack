@@ -528,6 +528,7 @@ final class TasbihLockController {
     /// Wird aufgerufen, wenn der Übergang in den Hintergrund beginnt: Zustand "pausiert, unklar" + beginBackgroundTask.
     func beginBackgroundUnclear(
         session: TasbihPersistedLockSession,
+        onConfirmedLocked: (@MainActor (TasbihPersistedLockSession) -> Void)? = nil,
         onConfirmedLeftApp: @escaping @MainActor () -> Void
     ) {
         // Falls protectedDataWillBecomeUnavailableNotification bereits kurz zuvor (während .inactive) eintraf:
@@ -535,6 +536,10 @@ final class TasbihLockController {
             if activeSession == nil {
                 activeSession = session
                 TasbihLockSessionStore.saveConfirmedLockSession(session)
+            }
+            BeadClickDebugLogger.log("LockController.beginBackgroundUnclear: war bereits .locked (startCount=\(session.startCount))")
+            if let confirmed = activeSession {
+                onConfirmedLocked?(confirmed)
             }
             endBackgroundTaskIfNeeded()
             return
@@ -546,10 +551,16 @@ final class TasbihLockController {
         activeSession = session
 
         #if os(iOS) && !SKIP
+        let protectedAvail = UIApplication.shared.isProtectedDataAvailable
+        BeadClickDebugLogger.log(
+            "LockController.beginBackgroundUnclear: isProtectedDataAvailable=\(protectedAvail) | grace=\(Int(lockSignalGraceInterval))s | startCount=\(session.startCount)"
+        )
         // Falls Protected Data bereits nicht mehr verfügbar ist, ist das Gerät schon gesperrt.
-        if !UIApplication.shared.isProtectedDataAvailable {
+        if !protectedAvail {
             state = .locked
             TasbihLockSessionStore.saveConfirmedLockSession(session)
+            BeadClickDebugLogger.log("LockController: sofort .locked erkannt (isProtectedDataAvailable == false)")
+            onConfirmedLocked?(session)
             return
         }
 
@@ -559,6 +570,7 @@ final class TasbihLockController {
         backgroundTaskID = UIApplication.shared.beginBackgroundTask(withName: "TasbihLockDetection") { [weak self] in
             Task { @MainActor in
                 guard let self = self else { return }
+                BeadClickDebugLogger.log("LockController: UIBackgroundTask abgelaufen (state=\(self.state))")
                 if self.state == .pausedUnclear {
                     await self.transitionToLeftApp(onConfirmedLeftApp: onConfirmedLeftApp)
                 } else {
@@ -570,8 +582,15 @@ final class TasbihLockController {
         let workItem = DispatchWorkItem { [weak self] in
             Task { @MainActor in
                 guard let self = self, self.state == .pausedUnclear else { return }
-                if !UIApplication.shared.isProtectedDataAvailable {
+                let stillProtectedAvail = UIApplication.shared.isProtectedDataAvailable
+                BeadClickDebugLogger.log(
+                    "LockController: Grace-Fenster (\(Int(self.lockSignalGraceInterval))s) geprueft -> isProtectedDataAvailable=\(stillProtectedAvail)"
+                )
+                if !stillProtectedAvail {
                     self.confirmLocked(fallbackSession: session)
+                    if let confirmed = self.activeSession {
+                        onConfirmedLocked?(confirmed)
+                    }
                 } else {
                     await self.transitionToLeftApp(onConfirmedLeftApp: onConfirmedLeftApp)
                 }
@@ -585,7 +604,7 @@ final class TasbihLockController {
         #endif
     }
 
-    /// Wird ausschließlich durch UIApplication.protectedDataWillBecomeUnavailableNotification ausgelöst.
+    /// Wird durch UIApplication.protectedDataWillBecomeUnavailableNotification ausgelöst.
     func confirmLocked(fallbackSession: TasbihPersistedLockSession?) {
         cancelUnclearTimer()
         let sessionToSave = activeSession ?? fallbackSession
@@ -594,6 +613,9 @@ final class TasbihLockController {
         if let sessionToSave {
             TasbihLockSessionStore.saveConfirmedLockSession(sessionToSave)
         }
+        BeadClickDebugLogger.log(
+            "LockController.confirmLocked -> state=.locked | startCount=\(sessionToSave?.startCount ?? -1)"
+        )
         endBackgroundTaskIfNeeded()
     }
 
@@ -602,6 +624,7 @@ final class TasbihLockController {
         cancelUnclearTimer()
         endBackgroundTaskIfNeeded()
         let current = (state: state, session: activeSession)
+        BeadClickDebugLogger.log("LockController.consumeOnForegroundReturn -> vorheriger Status=\(current.state)")
         state = .none
         activeSession = nil
         return current
@@ -619,6 +642,7 @@ final class TasbihLockController {
         state = .leftApp
         activeSession = nil
         TasbihLockSessionStore.clearActiveSession()
+        BeadClickDebugLogger.log("LockController.transitionToLeftApp -> Kein Sperr-Signal (App verlassen) -> stoppe Counter")
         onConfirmedLeftApp()
         await TasbihLiveActivityManager.shared.endSessionAsync()
         endBackgroundTaskIfNeeded()

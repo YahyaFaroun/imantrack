@@ -560,11 +560,26 @@ enum VibrationHelper {
         isAuto: Bool = false,
         forceBackgroundSystemVibrate: Bool = false
     ) -> Bool {
-        let useSystemVibrate = forceBackgroundSystemVibrate || (UIApplication.shared.applicationState != .active)
+        let appState = UIApplication.shared.applicationState
+        let appStateLabel: String = {
+            switch appState {
+            case .active: return "active"
+            case .inactive: return "inactive"
+            case .background: return "background"
+            @unknown default: return "unknown"
+            }
+        }()
+        let useSystemVibrate = forceBackgroundSystemVibrate || (appState != .active)
         if useSystemVibrate {
+            BeadClickDebugLogger.log(
+                "Vibration -> AudioServicesPlaySystemSound(kSystemSoundID_Vibrate) | appState=\(appStateLabel) | forceBg=\(forceBackgroundSystemVibrate) | strength=\(strength)"
+            )
             AudioServicesPlaySystemSound(kSystemSoundID_Vibrate)
             return true
         }
+        BeadClickDebugLogger.log(
+            "Vibration -> UIImpactFeedbackGenerator | appState=\(appStateLabel) | strength=\(strength) | isAuto=\(isAuto)"
+        )
         switch strength {
         case 1:
             let style: UIImpactFeedbackGenerator.FeedbackStyle = isAuto ? .medium : .heavy

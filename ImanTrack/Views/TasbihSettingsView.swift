@@ -91,7 +91,10 @@ struct TasbihSettingsView: View {
                 }
                 
                 Toggle(L10n.tr("tasbih_bead_click", language), isOn: $tasbihBeadClickEnabled)
-                    .onChange(of: tasbihBeadClickEnabled) { _, _ in saveSettings() }
+                    .onChange(of: tasbihBeadClickEnabled) { _, newValue in
+                        saveSettings()
+                        BeadClickDebugLogger.log("Einstellung tasbihBeadClickEnabled gespeichert -> \(newValue)")
+                    }
             }
             
             Section(header: Text(L10n.tr("tasbih_live_activities_header", language))) {

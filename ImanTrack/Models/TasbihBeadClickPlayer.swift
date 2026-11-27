@@ -1,6 +1,22 @@
 import Foundation
 import AVFoundation
 
+/// Zentrales Debug-Logging mit Präfix `[BeadClick]` und Millisekunden-Zeitstempel (ausschließlich im Debug-Build aktiv).
+enum BeadClickDebugLogger {
+    nonisolated static func timestamp(_ date: Date = Date()) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "HH:mm:ss.SSS"
+        return formatter.string(from: date)
+    }
+
+    nonisolated static func log(_ message: @autoclosure () -> String, at date: Date = Date()) {
+        #if DEBUG
+        Swift.print("[BeadClick] [\(timestamp(date))] \(message())")
+        #endif
+    }
+}
+
 /// Spielt beim Tasbih-Auto-Counter auf Wunsch einen kurzen, leisen Perlen-Klick (`bead_click.wav`, ~55 ms) ab,
 /// plant die nächsten 3–5 echten Klicks sample-genau mit `AVAudioTime` im Voraus auf `clickNode` ein und plant laufend nach.
 /// Kein stilles Audio. Beim Stoppen, Tempo-Wechsel und Verlassen werden alle vorgeplanten Klicks sofort verworfen.
@@ -47,6 +63,10 @@ final class TasbihBeadClickPlayer {
         engine?.isRunning ?? false
     }
 
+    var isNodePlaying: Bool {
+        clickNode?.isPlaying ?? false
+    }
+
     var attachedPlayerNodeCount: Int {
         engine?.attachedNodes.filter { $0 is AVAudioPlayerNode }.count ?? 0
     }
@@ -71,7 +91,10 @@ final class TasbihBeadClickPlayer {
     /// Bewusst ohne lautlosen Loop-Puffer (kein stilles Audio zum Wachhalten / App-Review-Richtlinie 2.5.4).
     func startSession() {
         loadBuffersIfNeeded()
-        guard let clickBuffer else { return }
+        guard let clickBuffer else {
+            BeadClickDebugLogger.log("startSession ABORTED: clickBuffer ist nil (bead_click.wav nicht geladen)")
+            return
+        }
 
         #if os(iOS) && !SKIP
         do {
@@ -81,8 +104,12 @@ final class TasbihBeadClickPlayer {
             try session.setActive(true)
             configuredCategory = .playback
             configuredOptions = options
+            let outputs = session.currentRoute.outputs.map { "\($0.portType.rawValue)(\($0.portName))" }.joined(separator: ", ")
+            BeadClickDebugLogger.log(
+                "AVAudioSession setCategory(.playback, options: [.mixWithOthers]) & setActive(true) OK | outputVolume=\(String(format: "%.2f", session.outputVolume)) | route=[\(outputs)]"
+            )
         } catch {
-            print("[BeadClick] Failed to activate AVAudioSession: \(error)")
+            BeadClickDebugLogger.log("AVAudioSession FEHLER bei setCategory/setActive(true): \(error)")
             return
         }
         #endif
@@ -93,9 +120,13 @@ final class TasbihBeadClickPlayer {
 
             newEngine.attach(newClickNode)
             newEngine.connect(newClickNode, to: newEngine.mainMixerNode, format: clickBuffer.format)
+            newEngine.prepare()
 
             self.engine = newEngine
             self.clickNode = newClickNode
+            BeadClickDebugLogger.log(
+                "AVAudioEngine erstellt & clickNode verbunden | bufferFormat=\(Int(clickBuffer.format.sampleRate))Hz, ch=\(clickBuffer.format.channelCount) | mixerOutput=\(Int(newEngine.mainMixerNode.outputFormat(forBus: 0).sampleRate))Hz, ch=\(newEngine.mainMixerNode.outputFormat(forBus: 0).channelCount)"
+            )
         }
 
         registerInterruptionObserverIfNeeded()
@@ -103,19 +134,20 @@ final class TasbihBeadClickPlayer {
         do {
             if let engine, !engine.isRunning {
                 try engine.start()
-            }
-            if let clickNode, !clickNode.isPlaying {
-                clickNode.play()
+                BeadClickDebugLogger.log("AVAudioEngine.start() OK | isRunning=\(engine.isRunning)")
+            } else if let engine {
+                BeadClickDebugLogger.log("AVAudioEngine lief bereits | isRunning=\(engine.isRunning)")
             }
             isSessionActive = true
         } catch {
-            print("[BeadClick] Failed to start AVAudioEngine: \(error)")
-            stopSession()
+            BeadClickDebugLogger.log("AVAudioEngine.start() FEHLER: \(error)")
+            stopSession(reason: "engine.start failed")
         }
     }
 
     /// Startet die Audio-Session und plant die nächsten 3–5 echten Klicks sample-genau mit `AVAudioTime` auf `clickNode` im Voraus ein.
-    /// Bereits zuvor eingeplante Klicks werden dabei verworfen.
+    /// Wichtig für iOS-Hardware: Erst `clickNode.stop()`, dann die initialen Buffer einplanen, und erst danach `clickNode.play()`,
+    /// damit `sampleTime = 0` deterministisch dem Startzeitpunkt `now` entspricht.
     func startCadence(
         intervalSeconds: TimeInterval,
         anchorDate: Date,
@@ -123,10 +155,20 @@ final class TasbihBeadClickPlayer {
         lookaheadCount: Int = defaultLookaheadClickCount,
         now: Date = Date()
     ) {
+        BeadClickDebugLogger.log(
+            "startCadence aufgerufen | interval=\(String(format: "%.3f", intervalSeconds))s | anchor=\(BeadClickDebugLogger.timestamp(anchorDate)) | stopAt=\(stopAtDate.map { BeadClickDebugLogger.timestamp($0) } ?? "nil") | lookahead=\(lookaheadCount)",
+            at: now
+        )
         if !isSessionActive || !isEngineRunning {
             startSession()
         }
-        guard isSessionActive, let clickBuffer, let clickNode else { return }
+        guard isSessionActive, let clickBuffer, let clickNode else {
+            BeadClickDebugLogger.log(
+                "startCadence ABORTED | isSessionActive=\(isSessionActive), hasBuffer=\(self.clickBuffer != nil), hasNode=\(self.clickNode != nil)",
+                at: now
+            )
+            return
+        }
 
         if let engine, !engine.isRunning {
             do {
@@ -134,21 +176,23 @@ final class TasbihBeadClickPlayer {
                 try AVAudioSession.sharedInstance().setActive(true)
                 #endif
                 try engine.start()
+                BeadClickDebugLogger.log("AVAudioEngine in startCadence neu gestartet | isRunning=\(engine.isRunning)", at: now)
             } catch {
-                print("[BeadClick] Could not start engine for cadence: \(error)")
+                BeadClickDebugLogger.log("AVAudioEngine Neustart in startCadence FEHLER: \(error)", at: now)
                 return
             }
         }
 
-        let hadScheduled = !pendingScheduledClicks.isEmpty
+        let discardedCount = pendingScheduledClicks.count
+        let hadScheduled = discardedCount > 0
         scheduleGeneration &+= 1
         pendingScheduledClicks.removeAll()
 
-        // Verwirft sofort alle vorherigen Buffer auf clickNode und setzt die Player-Sample-Timeline exakt bei `now` auf Sample 0.
+        // Verwirft sofort alle vorherigen Buffer auf clickNode; Sample-Timeline steht gestoppt bei Sample 0.
         clickNode.stop()
-        clickNode.play()
         if hadScheduled {
             cancelCount += 1
+            BeadClickDebugLogger.log("Vorherige vorgeplante Klicks verworfen (cadence reset, discarded=\(discardedCount))", at: now)
         }
 
         let safeInterval = max(0.05, intervalSeconds)
@@ -163,7 +207,14 @@ final class TasbihBeadClickPlayer {
         self.highestScheduledStepIndex = max(0, alreadyPassedSteps)
 
         _ = clickBuffer
-        refillScheduledClicks()
+        // 1. Erst die nächsten 3–5 Klicks auf die gestoppte Node ab Sample 0 einplanen
+        refillScheduledClicks(startPlayingIfStopped: false, logContextNow: now)
+        // 2. Danach clickNode.play() starten -> Sample 0 beginnt exakt jetzt!
+        clickNode.play()
+        BeadClickDebugLogger.log(
+            "clickNode.play() nach Vorplanung aufgerufen | clickNode.isPlaying=\(clickNode.isPlaying) | engine.isRunning=\(isEngineRunning) | queued=\(pendingScheduledClicks.count)",
+            at: now
+        )
     }
 
     /// Verwirft bei einem Tempo- oder Varianten-Wechsel sofort alle vorgeplanten Klicks und plant ab `anchorDate` neu ein.
@@ -174,6 +225,7 @@ final class TasbihBeadClickPlayer {
         lookaheadCount: Int = defaultLookaheadClickCount,
         now: Date = Date()
     ) {
+        BeadClickDebugLogger.log("rescheduleCadence (Tempo-/Varianten-Wechsel) -> neues Intervall=\(String(format: "%.3f", intervalSeconds))s", at: now)
         startCadence(
             intervalSeconds: intervalSeconds,
             anchorDate: anchorDate,
@@ -192,6 +244,7 @@ final class TasbihBeadClickPlayer {
             return
         }
         if !isEngineRunning {
+            BeadClickDebugLogger.log("ensureCadenceHealthy: Engine stand still -> starte Cadence neu", at: now)
             startCadence(
                 intervalSeconds: interval,
                 anchorDate: anchor,
@@ -201,12 +254,13 @@ final class TasbihBeadClickPlayer {
             )
             return
         }
-        refillScheduledClicks()
+        refillScheduledClicks(startPlayingIfStopped: true, logContextNow: now)
     }
 
     /// Verwirft sofort alle auf `clickNode` vorgeplanten Klicks (z. B. beim Stoppen, Tempo-Wechsel oder Verlassen).
-    func cancelScheduledClicks() {
-        let hadScheduled = !pendingScheduledClicks.isEmpty || cadenceIntervalSeconds != nil
+    func cancelScheduledClicks(reason: String = "manual/leave") {
+        let discardedCount = pendingScheduledClicks.count
+        let hadScheduled = discardedCount > 0 || cadenceIntervalSeconds != nil
         scheduleGeneration &+= 1
         pendingScheduledClicks.removeAll()
         cadenceIntervalSeconds = nil
@@ -217,12 +271,16 @@ final class TasbihBeadClickPlayer {
         clickNode?.stop()
         if hadScheduled {
             cancelCount += 1
+            BeadClickDebugLogger.log("cancelScheduledClicks(reason: \(reason)) | verworfene Klicks=\(discardedCount)")
         }
     }
 
     /// Spielt einen einzelnen kurzen Perlen-Klick sofort ab (nur wenn die Session aktiv ist).
     func playClick() {
-        guard isSessionActive else { return }
+        guard isSessionActive else {
+            BeadClickDebugLogger.log("playClick ignoriert: isSessionActive == false")
+            return
+        }
         loadBuffersIfNeeded()
         guard let clickBuffer else { return }
 
@@ -233,7 +291,7 @@ final class TasbihBeadClickPlayer {
                 #endif
                 try engine.start()
             } catch {
-                print("[BeadClick] Could not restart engine for click: \(error)")
+                BeadClickDebugLogger.log("playClick Engine-Start FEHLER: \(error)")
                 return
             }
         }
@@ -244,12 +302,14 @@ final class TasbihBeadClickPlayer {
         }
         clickNode.scheduleBuffer(clickBuffer, at: nil, options: .interrupts, completionHandler: nil)
         clickPlayCount += 1
+        BeadClickDebugLogger.log("Sofort-Klick abgespielt (playClick) | clickPlayCount=\(clickPlayCount) | isPlaying=\(clickNode.isPlaying)")
     }
 
     /// Verwirft sofort alle vorgeplanten Klicks, stoppt die `AVAudioEngine` und deaktiviert die `AVAudioSession`,
     /// damit keinerlei Hintergrund-Audio mehr aktiv bleibt.
-    func stopSession() {
-        cancelScheduledClicks()
+    func stopSession(reason: String = "stop") {
+        let wasActive = isSessionActive || engine != nil || !pendingScheduledClicks.isEmpty
+        cancelScheduledClicks(reason: "stopSession(\(reason))")
         onScheduledClickPlayed = nil
         isSessionActive = false
         removeInterruptionObserver()
@@ -268,13 +328,18 @@ final class TasbihBeadClickPlayer {
         #if os(iOS) && !SKIP
         do {
             try AVAudioSession.sharedInstance().setActive(false, options: [.notifyOthersOnDeactivation])
+            if wasActive {
+                BeadClickDebugLogger.log("stopSession(\(reason)): AVAudioEngine gestoppt & AVAudioSession.setActive(false) OK")
+            }
         } catch {
-            // Ignorieren, falls noch ein anderer Audio-Stream aktiv ist oder Session bereits inaktiv war
+            if wasActive {
+                BeadClickDebugLogger.log("stopSession(\(reason)): AVAudioEngine gestoppt | setActive(false) Hinweis: \(error.localizedDescription)")
+            }
         }
         #endif
     }
 
-    private func refillScheduledClicks() {
+    private func refillScheduledClicks(startPlayingIfStopped: Bool = true, logContextNow: Date = Date()) {
         guard isSessionActive,
               let clickBuffer,
               let clickNode,
@@ -286,15 +351,15 @@ final class TasbihBeadClickPlayer {
         let sampleRate = clickBuffer.format.sampleRate
         guard sampleRate > 0 else { return }
 
-        if !clickNode.isPlaying {
-            clickNode.play()
-        }
-
         let gen = scheduleGeneration
         while pendingScheduledClicks.count < lookaheadClickCount {
             let nextStep = highestScheduledStepIndex + 1
             let fireDate = anchorDate.addingTimeInterval(Double(nextStep) * interval)
             if let stopAt = cadenceStopAtDate, fireDate > stopAt.addingTimeInterval(0.001) {
+                BeadClickDebugLogger.log(
+                    "Vorplanung erreicht stopAtDate (\(BeadClickDebugLogger.timestamp(stopAt))) vor Schritt #\(nextStep)",
+                    at: logContextNow
+                )
                 break
             }
 
@@ -311,19 +376,35 @@ final class TasbihBeadClickPlayer {
             highestScheduledStepIndex = nextStep
             pendingScheduledClicks.append(info)
 
+            let inSeconds = fireDate.timeIntervalSince(logContextNow)
+            BeadClickDebugLogger.log(
+                "Eingeplant: Klick #\(nextStep) fuer \(BeadClickDebugLogger.timestamp(fireDate)) (in +\(String(format: "%.3f", inSeconds))s | sampleTime=\(samplePos) @ \(Int(sampleRate))Hz)",
+                at: logContextNow
+            )
+
             clickNode.scheduleBuffer(clickBuffer, at: audioTime, options: []) { [weak self] in
+                let playedAt = Date()
                 Task { @MainActor [weak self] in
-                    self?.handleScheduledBufferCompleted(stepIndex: nextStep, generation: gen)
+                    self?.handleScheduledBufferCompleted(stepIndex: nextStep, generation: gen, playedAt: playedAt)
                 }
             }
         }
+
+        if startPlayingIfStopped && !clickNode.isPlaying && !pendingScheduledClicks.isEmpty {
+            clickNode.play()
+            BeadClickDebugLogger.log("refillScheduledClicks: clickNode.play() aktiviert | isPlaying=\(clickNode.isPlaying)", at: logContextNow)
+        }
     }
 
-    private func handleScheduledBufferCompleted(stepIndex: Int, generation: UInt64) {
+    private func handleScheduledBufferCompleted(stepIndex: Int, generation: UInt64, playedAt: Date) {
         guard isSessionActive, scheduleGeneration == generation else { return }
         pendingScheduledClicks.removeAll { $0.stepIndex == stepIndex }
         clickPlayCount += 1
-        refillScheduledClicks()
+        BeadClickDebugLogger.log(
+            "Abgespielt: Klick #\(stepIndex) | totalPlayed=\(clickPlayCount) | nochInQueue=\(pendingScheduledClicks.count)",
+            at: playedAt
+        )
+        refillScheduledClicks(startPlayingIfStopped: true, logContextNow: playedAt)
         onScheduledClickPlayed?()
     }
 
@@ -332,24 +413,62 @@ final class TasbihBeadClickPlayer {
         guard let url = Bundle.main.url(
             forResource: Self.bundledAudioFileName,
             withExtension: Self.bundledAudioFileExtension
-        ),
-        let file = try? AVAudioFile(forReading: url) else {
+        ) else {
+            BeadClickDebugLogger.log("bead_click.wav NICHT im App-Bundle gefunden!")
             return
         }
 
-        let format = file.processingFormat
+        let file: AVAudioFile
+        do {
+            file = try AVAudioFile(forReading: url)
+        } catch {
+            BeadClickDebugLogger.log("bead_click.wav gefunden (\(url.lastPathComponent)), aber AVAudioFile-Fehler: \(error)")
+            return
+        }
+
+        let srcFormat = file.processingFormat
         let frameCount = AVAudioFrameCount(file.length)
         guard frameCount > 0,
-              let loadedClick = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frameCount) else {
+              let monoOrSrcBuffer = AVAudioPCMBuffer(pcmFormat: srcFormat, frameCapacity: frameCount) else {
+            BeadClickDebugLogger.log("bead_click.wav hat ungueltige Laenge (\(file.length) Frames)")
             return
         }
 
         do {
-            try file.read(into: loadedClick)
-            self.clickBuffer = loadedClick
+            try file.read(into: monoOrSrcBuffer)
         } catch {
-            print("[BeadClick] Failed reading bead_click.wav: \(error)")
+            BeadClickDebugLogger.log("Fehler beim Lesen von bead_click.wav: \(error)")
+            return
         }
+
+        // In 2-Kanal-Stereo Float32 konvertieren, damit die Verbindung zu mainMixerNode auf jeder iOS-Hardware-Route (Lautsprecher, Bluetooth, AirPods) nativ passt.
+        let targetBuffer: AVAudioPCMBuffer
+        if srcFormat.channelCount == 1,
+           let stereoFormat = AVAudioFormat(standardFormatWithSampleRate: srcFormat.sampleRate, channels: 2),
+           let stereoBuffer = AVAudioPCMBuffer(pcmFormat: stereoFormat, frameCapacity: monoOrSrcBuffer.frameLength),
+           let srcChannel = monoOrSrcBuffer.floatChannelData?[0],
+           let dstChannels = stereoBuffer.floatChannelData {
+            let count = Int(monoOrSrcBuffer.frameLength)
+            stereoBuffer.frameLength = monoOrSrcBuffer.frameLength
+            dstChannels[0].update(from: srcChannel, count: count)
+            dstChannels[1].update(from: srcChannel, count: count)
+            targetBuffer = stereoBuffer
+        } else {
+            targetBuffer = monoOrSrcBuffer
+        }
+
+        var peak: Float = 0
+        if let ch0 = targetBuffer.floatChannelData?[0] {
+            for i in 0..<Int(targetBuffer.frameLength) {
+                let v = abs(ch0[i])
+                if v > peak { peak = v }
+            }
+        }
+        let durationMs = (Double(targetBuffer.frameLength) / targetBuffer.format.sampleRate) * 1000.0
+        self.clickBuffer = targetBuffer
+        BeadClickDebugLogger.log(
+            "bead_click.wav geladen OK | url=\(url.lastPathComponent) | src=\(Int(srcFormat.sampleRate))Hz/\(srcFormat.channelCount)ch -> buffer=\(Int(targetBuffer.format.sampleRate))Hz/\(targetBuffer.format.channelCount)ch | frames=\(targetBuffer.frameLength) (\(String(format: "%.1f", durationMs)) ms) | peak=\(String(format: "%.2f", peak))"
+        )
     }
 
     private func registerInterruptionObserverIfNeeded() {
@@ -368,8 +487,11 @@ final class TasbihBeadClickPlayer {
                       let type = AVAudioSession.InterruptionType(rawValue: typeRaw) else {
                     return
                 }
-                if type == .ended {
+                if type == .began {
+                    BeadClickDebugLogger.log("AVAudioSession Interruption BEGAN")
+                } else if type == .ended {
                     let opts = AVAudioSession.InterruptionOptions(rawValue: optionsRaw ?? 0)
+                    BeadClickDebugLogger.log("AVAudioSession Interruption ENDED | shouldResume=\(opts.contains(.shouldResume))")
                     if opts.contains(.shouldResume) || optionsRaw != nil {
                         try? AVAudioSession.sharedInstance().setActive(true)
                         if let engine = self.engine, !engine.isRunning {

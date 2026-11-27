@@ -745,6 +745,7 @@ struct TasbihLockCounterTests {
 
         #expect(player.isSessionActive == true)
         #expect(player.isEngineRunning == true)
+        #expect(player.isNodePlaying == true)
         #expect(player.attachedPlayerNodeCount == 1) // Ausschließlich clickNode, kein stiller Puffer
         #expect(player.pendingScheduledClicks.count == 5)
 
