@@ -9,6 +9,7 @@ struct ImanTrackApp: App {
 
     init() {
         registerFonts()
+        UserSettings.ensureSingleInstance(in: sharedModelContainer.mainContext, logStartupSummary: true)
         
         // Liste alle registrierten Custom Fonts im Konsolenlog auf
         for family in UIFont.familyNames {

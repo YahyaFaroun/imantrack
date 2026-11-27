@@ -443,10 +443,7 @@ struct PrayerSettingsView: View {
     }
     
     private func saveSettings() {
-        let s = settingsList.first ?? UserSettings()
-        if settingsList.isEmpty {
-            modelContext.insert(s)
-        }
+        let s = UserSettings.ensureSingleInstance(in: modelContext)
         s.calculationMethodRaw = calculationMethodRaw
         s.asrSchoolRaw = asrSchoolRaw
         s.prayerAdhanEnabled = prayerAdhanEnabled
@@ -457,6 +454,7 @@ struct PrayerSettingsView: View {
         s.prayerAsrEnabled = prayerAsrEnabled
         s.prayerMaghribEnabled = prayerMaghribEnabled
         s.prayerIshaEnabled = prayerIshaEnabled
+        s.touchUpdatedAt()
         
         UserDefaults.standard.set(calculationMethodRaw, forKey: "calculationMethodRaw")
         UserDefaults.standard.set(asrSchoolRaw, forKey: "asrSchoolRaw")

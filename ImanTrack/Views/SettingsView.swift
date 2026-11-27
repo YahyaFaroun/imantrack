@@ -185,19 +185,11 @@ struct SettingsView: View {
     }
     
     private func saveSettings() {
-        let s = settingsList.first ?? UserSettings()
-        if settingsList.isEmpty {
-            modelContext.insert(s)
-            s.isDarkMode = isDarkMode
-            s.language = language
-            s.showTransliteration = showTransliteration
-        } else {
-            for item in settingsList {
-                item.isDarkMode = isDarkMode
-                item.language = language
-                item.showTransliteration = showTransliteration
-            }
-        }
+        let s = UserSettings.ensureSingleInstance(in: modelContext)
+        s.isDarkMode = isDarkMode
+        s.language = language
+        s.showTransliteration = showTransliteration
+        s.touchUpdatedAt()
         UserDefaults.standard.set(language, forKey: "language")
         try? modelContext.save()
     }

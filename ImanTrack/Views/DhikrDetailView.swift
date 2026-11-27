@@ -521,12 +521,16 @@ struct DhikrDetailView: View {
                     }
                     if type == .istighfar {
                         if newValue < activeIstighfarCases.count {
-                            settings.istighfarVersion = activeIstighfarCases[newValue].rawValue
+                            let s = UserSettings.ensureSingleInstance(in: modelContext)
+                            s.istighfarVersion = activeIstighfarCases[newValue].rawValue
+                            s.touchUpdatedAt()
                             try? modelContext.save()
                         }
                     } else if type == .salawat {
                         if newValue < activeSalawatCases.count {
-                            settings.salawatVersion = activeSalawatCases[newValue].rawValue
+                            let s = UserSettings.ensureSingleInstance(in: modelContext)
+                            s.salawatVersion = activeSalawatCases[newValue].rawValue
+                            s.touchUpdatedAt()
                             try? modelContext.save()
                         }
                     }
@@ -934,6 +938,7 @@ struct DhikrDetailView: View {
             restorePersistedLockStateOnAppearIfNeeded()
         }
         .onDisappear {
+            updateProximityMonitoring(forceDisable: true)
             if scenePhase == .active {
                 if counterState == .running {
                     tickForegroundTimeBasedCounter(at: Date())
@@ -952,6 +957,19 @@ struct DhikrDetailView: View {
         }
         .onChange(of: scenePhase) { _, newPhase in
             handleScenePhaseChange(newPhase)
+        }
+        .onChange(of: settings.tasbihPocketModeEnabled) { _, _ in
+            updateProximityMonitoring()
+        }
+        .onChange(of: settings.tasbihAutoCount) { _, isAuto in
+            if !isAuto && counterState == .running {
+                tickForegroundTimeBasedCounter(at: Date())
+                try? modelContext.save()
+                counterState = .idle
+                pauseTimer()
+            } else {
+                updateProximityMonitoring()
+            }
         }
         .onChange(of: solarManager.currentTrackingDate) { _, _ in
             // Während einer bestätigten Sperre übernimmt applyConfirmedLockSession die Vor-Maghrib-Gutschrift vor dem Reset
@@ -1167,6 +1185,25 @@ struct DhikrDetailView: View {
         }
     }
     
+    private func updateProximityMonitoring(forceDisable: Bool = false) {
+        #if os(iOS) && !SKIP
+        let shouldEnable: Bool
+        if forceDisable {
+            shouldEnable = false
+        } else {
+            shouldEnable = TasbihLockCounter.shouldEnableProximityMonitoring(
+                isRunning: counterState == .running,
+                isAutoCount: settings.tasbihAutoCount,
+                isPocketModeEnabled: settings.tasbihPocketModeEnabled,
+                isSceneActive: scenePhase == .active
+            )
+        }
+        if UIDevice.current.isProximityMonitoringEnabled != shouldEnable {
+            UIDevice.current.isProximityMonitoringEnabled = shouldEnable
+        }
+        #endif
+    }
+
     private func startTimer(preserveExistingLiveActivity: Bool = false) {
         autoTimer?.invalidate()
         autoTimer = nil
@@ -1183,6 +1220,7 @@ struct DhikrDetailView: View {
         #if os(iOS) && !SKIP
         UIApplication.shared.isIdleTimerDisabled = true
         #endif
+        updateProximityMonitoring()
         
         // Sichtbarer Timer dient nur der Anzeige-Aktualisierung und Haptik; Quelle der Zahl ist ausschließlich die Zeitformel.
         autoTimer = Timer.scheduledTimer(
@@ -1262,12 +1300,14 @@ struct DhikrDetailView: View {
         inAppGoalCountdownText = nil
         TasbihLockSessionStore.clearActiveSession()
         TasbihLiveActivityManager.shared.endSession()
+        updateProximityMonitoring(forceDisable: true)
         #if os(iOS) && !SKIP
         UIApplication.shared.isIdleTimerDisabled = false
         #endif
     }
     
     private func handleDeviceLockSignal() {
+        updateProximityMonitoring(forceDisable: true)
         guard settings.tasbihAutoCount else { return }
         guard counterState == .running || lockController.state == .pausedUnclear else { return }
         
@@ -1426,6 +1466,7 @@ struct DhikrDetailView: View {
     private func handleScenePhaseChange(_ newPhase: ScenePhase) {
         switch newPhase {
         case .background:
+            updateProximityMonitoring(forceDisable: true)
             guard counterState == .running && settings.tasbihAutoCount else { return }
             let now = Date()
             let exactAtBg = currentExactProgressCount(at: now)
@@ -1445,6 +1486,7 @@ struct DhikrDetailView: View {
             let snapshot = makeCurrentLockSessionSnapshot(at: now)
             lockController.beginBackgroundUnclear(session: snapshot) {
                 self.counterState = .paused
+                self.updateProximityMonitoring(forceDisable: true)
                 #if os(iOS) && !SKIP
                 UIApplication.shared.isIdleTimerDisabled = false
                 #endif
@@ -1468,6 +1510,7 @@ struct DhikrDetailView: View {
             case .none:
                 restorePersistedLockStateOnAppearIfNeeded()
             }
+            updateProximityMonitoring()
             
         default:
             break
@@ -1773,30 +1816,32 @@ struct DhikrDetailView: View {
         }
         
         guard let type = type else { return }
+        let s = UserSettings.ensureSingleInstance(in: modelContext)
         switch type {
         case .istighfar:
             guard selectedIndex < activeIstighfarCases.count else { break }
             let form = activeIstighfarCases[selectedIndex]
             switch form {
-            case .kurz: settings.istighfarKurzBpm = newValue
-            case .extended: settings.istighfarExtendedBpm = newValue
-            case .gewaltig: settings.istighfarGewaltigBpm = newValue
-            case .yunus: settings.istighfarYunusBpm = newValue
-            case .lang: settings.istighfarLangBpm = newValue
+            case .kurz: s.istighfarKurzBpm = newValue
+            case .extended: s.istighfarExtendedBpm = newValue
+            case .gewaltig: s.istighfarGewaltigBpm = newValue
+            case .yunus: s.istighfarYunusBpm = newValue
+            case .lang: s.istighfarLangBpm = newValue
             }
         case .salawat:
             guard selectedIndex < activeSalawatCases.count else { break }
             let form = activeSalawatCases[selectedIndex]
             switch form {
-            case .waSallim: settings.salawatWaSallimBpm = newValue
-            case .kurz: settings.salawatKurzBpm = newValue
-            case .lang: settings.salawatLangBpm = newValue
+            case .waSallim: s.salawatWaSallimBpm = newValue
+            case .kurz: s.salawatKurzBpm = newValue
+            case .lang: s.salawatLangBpm = newValue
             }
-        case .subhanAllah: settings.subhanAllahPerMinute = newValue
-        case .alhamdulillah: settings.alhamdulillahPerMinute = newValue
-        case .allahuAkbar: settings.allahuAkbarPerMinute = newValue
-        case .laIlahaIllallah: settings.laIlahaIllallahPerMinute = newValue
+        case .subhanAllah: s.subhanAllahPerMinute = newValue
+        case .alhamdulillah: s.alhamdulillahPerMinute = newValue
+        case .allahuAkbar: s.allahuAkbarPerMinute = newValue
+        case .laIlahaIllallah: s.laIlahaIllallahPerMinute = newValue
         }
+        s.touchUpdatedAt()
         try? modelContext.save()
         
         if currentStatus == .running {

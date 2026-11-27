@@ -151,6 +151,17 @@ enum TasbihLockCounter {
         )
     }
 
+    /// Prüft, ob der Näherungssensor (Display in der Tasche / verdeckt ausschalten) aktiv sein soll:
+    /// ausschließlich während der Auto-Counter aktiv im Vordergrund läuft und die Einstellung aktiviert ist.
+    nonisolated static func shouldEnableProximityMonitoring(
+        isRunning: Bool,
+        isAutoCount: Bool,
+        isPocketModeEnabled: Bool,
+        isSceneActive: Bool
+    ) -> Bool {
+        isRunning && isAutoCount && isPocketModeEnabled && isSceneActive
+    }
+
     /// Wertet die gutzuschreibende Zählung nach einer Display-Sperre inklusive aller Grenzen (a–d) aus.
     nonisolated static func evaluateLockCatchUp(_ input: TasbihLockCatchUpInput) -> TasbihLockCatchUpResult {
         let safeStartCount = max(0, input.startCount)
@@ -469,7 +480,7 @@ final class TasbihLockController {
     private var unclearWorkItem: DispatchWorkItem? = nil
 
     /// Zeitfenster im Hintergrund, in dem auf UIApplication.protectedDataWillBecomeUnavailableNotification gewartet wird.
-    private let lockSignalGraceInterval: TimeInterval = 1.2
+    let lockSignalGraceInterval: TimeInterval = 15.0
 
     /// Wird aufgerufen, wenn der Übergang in den Hintergrund beginnt: Zustand "pausiert, unklar" + beginBackgroundTask.
     func beginBackgroundUnclear(

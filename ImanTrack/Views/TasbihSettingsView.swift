@@ -18,6 +18,7 @@ struct TasbihSettingsView: View {
     @State private var dhikrToEdit: CustomTasbih?
     
     @State private var tasbihAutoCount: Bool = true
+    @State private var tasbihPocketModeEnabled: Bool = true
     @State private var tasbihVibrationEnabled: Bool = true
     @State private var tasbihVibrationStrength: Int = 0
     @State private var areLiveActivitiesEnabled: Bool = true
@@ -58,6 +59,9 @@ struct TasbihSettingsView: View {
                 }
                 .pickerStyle(.segmented)
                 .onChange(of: tasbihAutoCount) { _, _ in saveSettings() }
+                
+                Toggle(L10n.tr("tasbih_pocket_mode", language), isOn: $tasbihPocketModeEnabled)
+                    .onChange(of: tasbihPocketModeEnabled) { _, _ in saveSettings() }
             }
             
             Section {
@@ -250,6 +254,7 @@ struct TasbihSettingsView: View {
             refreshLiveActivitiesStatus()
             if let s = settingsList.first {
                 tasbihAutoCount = s.tasbihAutoCount
+                tasbihPocketModeEnabled = s.tasbihPocketModeEnabled
                 tasbihVibrationEnabled = s.tasbihVibrationEnabled
                 tasbihVibrationStrength = s.tasbihVibrationStrength
                 
@@ -365,12 +370,10 @@ struct TasbihSettingsView: View {
     }
     
     private func saveSettings() {
-        let s = settingsList.first ?? UserSettings()
-        if settingsList.isEmpty {
-            modelContext.insert(s)
-        }
+        let s = UserSettings.ensureSingleInstance(in: modelContext)
         
         s.tasbihAutoCount = tasbihAutoCount
+        s.tasbihPocketModeEnabled = tasbihPocketModeEnabled
         s.tasbihVibrationEnabled = tasbihVibrationEnabled
         s.tasbihVibrationStrength = tasbihVibrationStrength
         
@@ -393,8 +396,7 @@ struct TasbihSettingsView: View {
         
         s.laIlahaIllallahEnabled = laIlahaIllallahEnabled
         s.laIlahaIllallahGoal = laIlahaIllallahGoal
-        
-
+        s.touchUpdatedAt()
         
         try? modelContext.save()
     }

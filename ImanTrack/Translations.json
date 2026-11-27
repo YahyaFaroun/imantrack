@@ -5619,5 +5619,27 @@
     "so": "Bilow: %@ / %@ · %@/daq",
     "sw": "Mwanzo: %@ / %@ · %@/dak",
     "uz": "Boshlash: %@ / %@ · %@/daq"
+  },
+  "tasbih_pocket_mode": {
+    "de": "Display in der Tasche ausschalten",
+    "en": "Turn off screen in pocket",
+    "ar": "إيقاف الشاشة في الجيب",
+    "tr": "Cepte ekranı kapat",
+    "id": "Matikan layar di saku",
+    "ms": "Matikan skrin di dalam poket",
+    "fr": "Éteindre l'écran dans la poche",
+    "es": "Apagar pantalla en el bolsillo",
+    "ur": "جیب میں اسکرین بند کریں",
+    "ru": "Выключать экран в кармане",
+    "bn": "পকেটে স্ক্রিন বন্ধ করুন",
+    "fa": "خاموش کردن صفحه در جیب",
+    "ha": "Kashe allo a aljihu",
+    "jv": "Pateni layar ing sak",
+    "ku": "Di berîkê de ekranê vemirîne",
+    "pa": "ਜੇਬ ਵਿੱਚ ਸਕ੍ਰੀਨ ਬੰਦ ਕਰੋ",
+    "ps": "په جېب کې سکرین بند کړئ",
+    "so": "Demi shaashadda jeebka dhexdiisa",
+    "sw": "Zima skrini mfukoni",
+    "uz": "Cho'ntakda ekranni o'chirish"
   }
 }

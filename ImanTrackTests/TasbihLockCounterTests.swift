@@ -1,5 +1,6 @@
 import Testing
 import Foundation
+import SwiftData
 @testable import ImanTrack
 
 struct TasbihLockCounterTests {
@@ -275,6 +276,126 @@ struct TasbihLockCounterTests {
 
         await manager.endSessionAsync()
         #expect(manager.isDismissedForCurrentSession == false)
+    }
+
+    @Test @MainActor func userSettingsEnsureSingleInstanceDeduplicatesKeepsOldestAndAdoptsLatestModified() throws {
+        let config = ModelConfiguration(isStoredInMemoryOnly: true)
+        let container = try ModelContainer(for: UserSettings.self, configurations: config)
+        let context = container.mainContext
+
+        // 1. Leere DB -> legt exakt einen Datensatz an, zweiter Aufruf erzeugt kein Duplikat
+        let firstCreated = UserSettings.ensureSingleInstance(in: context)
+        #expect(firstCreated.tasbihPocketModeEnabled == true)
+        let fetchedAfterFirst = try context.fetch(FetchDescriptor<UserSettings>())
+        #expect(fetchedAfterFirst.count == 1)
+
+        let secondCall = UserSettings.ensureSingleInstance(in: context)
+        #expect(secondCall.persistentModelID == firstCreated.persistentModelID)
+        #expect(try context.fetch(FetchDescriptor<UserSettings>()).count == 1)
+
+        // 2. Drei Duplikate simulieren:
+        //    - firstCreated: ältester Datensatz (t0)
+        //    - middleModified: später angelegt (t0 + 10s), aber ZULETZT geändert (t0 + 120s)
+        //    - newestUntouched: zuletzt angelegt (t0 + 30s), aber früher geändert (t0 + 30s)
+        let t0 = Date(timeIntervalSince1970: 1_700_000_000)
+        firstCreated.createdAt = t0
+        firstCreated.updatedAt = t0
+        firstCreated.language = "en"
+        firstCreated.istighfarGoal = 1000
+        firstCreated.isDarkMode = true
+        firstCreated.tasbihPocketModeEnabled = true
+
+        let middleModified = UserSettings()
+        middleModified.createdAt = t0.addingTimeInterval(10)
+        middleModified.updatedAt = t0.addingTimeInterval(120) // zuletzt geändert!
+        middleModified.language = "de"
+        middleModified.istighfarGoal = 2500
+        middleModified.isDarkMode = false
+        middleModified.tasbihPocketModeEnabled = false
+        context.insert(middleModified)
+
+        let newestUntouched = UserSettings()
+        newestUntouched.createdAt = t0.addingTimeInterval(30)
+        newestUntouched.updatedAt = t0.addingTimeInterval(30)
+        newestUntouched.language = "fr"
+        newestUntouched.istighfarGoal = 500
+        newestUntouched.isDarkMode = true
+        newestUntouched.tasbihPocketModeEnabled = true
+        context.insert(newestUntouched)
+
+        try context.save()
+        #expect(try context.fetch(FetchDescriptor<UserSettings>()).count == 3)
+
+        let oldestID = firstCreated.persistentModelID
+        let merged = UserSettings.ensureSingleInstance(in: context, logStartupSummary: true)
+
+        let remaining = try context.fetch(FetchDescriptor<UserSettings>())
+        #expect(remaining.count == 1)
+        #expect(merged.persistentModelID == oldestID)
+        #expect(merged.createdAt == t0)
+        #expect(merged.language == "de")
+        #expect(merged.istighfarGoal == 2500)
+        #expect(merged.isDarkMode == false)
+        #expect(merged.tasbihPocketModeEnabled == false)
+    }
+
+    @Test @MainActor func lockSignalGraceIntervalIsConfirmedAt15Seconds() {
+        let controller = TasbihLockController()
+        #expect(controller.lockSignalGraceInterval == 15.0)
+    }
+
+    @Test @MainActor func proximityMonitoringStateFollowsAutoCounterPocketModeAndSceneLifecycle() {
+        #expect(L10n.tr("tasbih_pocket_mode", "de") == "Display in der Tasche ausschalten")
+
+        // Aktiv nur, wenn Auto-Counter läuft, Auto-Modus aktiv, Taschenmodus aktiv und App im Vordergrund
+        #expect(
+            TasbihLockCounter.shouldEnableProximityMonitoring(
+                isRunning: true,
+                isAutoCount: true,
+                isPocketModeEnabled: true,
+                isSceneActive: true
+            ) == true
+        )
+
+        // Gestoppt / pausiert -> false
+        #expect(
+            TasbihLockCounter.shouldEnableProximityMonitoring(
+                isRunning: false,
+                isAutoCount: true,
+                isPocketModeEnabled: true,
+                isSceneActive: true
+            ) == false
+        )
+
+        // Manueller Modus -> false
+        #expect(
+            TasbihLockCounter.shouldEnableProximityMonitoring(
+                isRunning: true,
+                isAutoCount: false,
+                isPocketModeEnabled: true,
+                isSceneActive: true
+            ) == false
+        )
+
+        // Einstellung "Display in der Tasche ausschalten" deaktiviert -> false
+        #expect(
+            TasbihLockCounter.shouldEnableProximityMonitoring(
+                isRunning: true,
+                isAutoCount: true,
+                isPocketModeEnabled: false,
+                isSceneActive: true
+            ) == false
+        )
+
+        // App im Hintergrund / gesperrt -> false
+        #expect(
+            TasbihLockCounter.shouldEnableProximityMonitoring(
+                isRunning: true,
+                isAutoCount: true,
+                isPocketModeEnabled: true,
+                isSceneActive: false
+            ) == false
+        )
     }
 
     @Test @MainActor func translationsJsonHasAll11LanguagesAndMatchingPlaceholders() throws {

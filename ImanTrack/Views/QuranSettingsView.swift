@@ -66,11 +66,9 @@ struct QuranSettingsView: View {
     }
     
     private func saveSettings() {
-        let s = settingsList.first ?? UserSettings()
-        if settingsList.isEmpty {
-            modelContext.insert(s)
-        }
+        let s = UserSettings.ensureSingleInstance(in: modelContext)
         s.quranDailyGoal = quranDailyGoal
+        s.touchUpdatedAt()
         try? modelContext.save()
     }
 }

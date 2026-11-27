@@ -116,11 +116,7 @@ struct ContentView: View {
         .environment(\.layoutDirection, isRTL ? .rightToLeft : .leftToRight)
         .onAppear {
             LocationAndSolarManager.shared.requestAuthorization()
-            if settings.isEmpty {
-                let defaultSettings = UserSettings()
-                modelContext.insert(defaultSettings)
-                try? modelContext.save()
-            }
+            _ = UserSettings.ensureSingleInstance(in: modelContext)
             TasbihLockSessionStore.reconcileTerminatedLockSessionIfNeeded(
                 in: modelContext,
                 solarManager: solarManager

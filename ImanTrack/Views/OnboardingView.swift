@@ -17,13 +17,7 @@ struct OnboardingView: View {
     @State private var tempSpeedStep: Int = 1
     
     private func setupDefaultOnboardingGoals() {
-        let s: UserSettings
-        if let first = settings.first {
-            s = first
-        } else {
-            s = UserSettings()
-            modelContext.insert(s)
-        }
+        let s = UserSettings.ensureSingleInstance(in: modelContext)
         
         if s.quranDailyGoal == 20 { s.quranDailyGoal = 5 }
         if s.istighfarGoal == 5000 || s.istighfarGoal == 100 { s.istighfarGoal = 1000 }
@@ -38,22 +32,18 @@ struct OnboardingView: View {
         tempSalawatGoal = s.salawatGoal
         tempSubhanAllahGoal = s.subhanAllahGoal
         tempSpeedStep = s.defaultAdhkarSpeedStep
+        s.touchUpdatedAt()
         try? modelContext.save()
     }
     
     private func saveGoals() {
-        let s: UserSettings
-        if let first = settings.first {
-            s = first
-        } else {
-            s = UserSettings()
-            modelContext.insert(s)
-        }
+        let s = UserSettings.ensureSingleInstance(in: modelContext)
         s.quranDailyGoal = tempQuranGoal
         s.istighfarGoal = tempIstighfarGoal
         s.salawatGoal = tempSalawatGoal
         s.subhanAllahGoal = tempSubhanAllahGoal
         s.defaultAdhkarSpeedStep = tempSpeedStep
+        s.touchUpdatedAt()
         UserDefaults.standard.set(tempSpeedStep, forKey: "defaultAdhkarSpeedStep")
         try? modelContext.save()
     }
@@ -497,19 +487,14 @@ struct OnboardingView: View {
     }
     
     private func finishOnboarding() {
-        let s = settings.first ?? UserSettings()
-        if settings.isEmpty {
-            modelContext.insert(s)
-            s.alhamdulillahGoal = 100
-            s.allahuAkbarGoal = 100
-            s.laIlahaIllallahGoal = 100
-        }
+        let s = UserSettings.ensureSingleInstance(in: modelContext)
         
         s.quranDailyGoal = tempQuranGoal
         s.istighfarGoal = tempIstighfarGoal
         s.salawatGoal = tempSalawatGoal
         s.subhanAllahGoal = tempSubhanAllahGoal
         s.defaultAdhkarSpeedStep = tempSpeedStep
+        s.touchUpdatedAt()
         UserDefaults.standard.set(tempSpeedStep, forKey: "defaultAdhkarSpeedStep")
         
         try? modelContext.save()

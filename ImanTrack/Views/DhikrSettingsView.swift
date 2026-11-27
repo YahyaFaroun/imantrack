@@ -222,16 +222,14 @@ struct DhikrSettingsView: View {
     }
 
     private func saveSettings() {
-        let s = settingsList.first ?? UserSettings()
-        if settingsList.isEmpty {
-            modelContext.insert(s)
-        }
+        let s = UserSettings.ensureSingleInstance(in: modelContext)
         
         s.adhkarAutoCount = adhkarAutoCount
         s.adhkarAutoAdvance = adhkarAutoAdvance
         s.defaultAdhkarSpeedStep = defaultAdhkarSpeedStep
         s.adhkarVoiceEnabled = adhkarVoiceEnabled
         s.adhkarReciter = adhkarReciter
+        s.touchUpdatedAt()
         
         UserDefaults.standard.set(defaultAdhkarSpeedStep, forKey: "defaultAdhkarSpeedStep")
         UserDefaults.standard.set(adhkarVoiceEnabled, forKey: "adhkarVoiceEnabled")

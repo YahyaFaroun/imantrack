@@ -72,6 +72,7 @@ final class UserSettings {
     
     // Tasbih counting mode
     var tasbihAutoCount: Bool = true
+    var tasbihPocketModeEnabled: Bool = true
     
     // Adhkar auto advance to next item
     var adhkarAutoAdvance: Bool = true
@@ -104,13 +105,278 @@ final class UserSettings {
     var prayerMaghribEnabled: Bool = true
     var prayerIshaEnabled: Bool = true
     
+    // Metadata for single-instance deduplication
+    var createdAt: Date? = nil
+    var updatedAt: Date? = nil
+    
     init() {
+        let now = Date()
+        self.createdAt = now
+        self.updatedAt = now
         let locale = Locale.current.language.languageCode?.identifier ?? "en"
         if ["de", "en", "ar", "tr", "id", "ms", "fr", "es", "ur", "ru", "bn"].contains(locale) {
             self.language = locale
         } else {
             self.language = "en"
         }
+    }
+    
+    func touchUpdatedAt(_ date: Date = Date()) {
+        self.updatedAt = date
+    }
+    
+    /// Übernimmt sämtliche fachlichen Einstellungen eines anderen Datensatzes (behält die eigene `createdAt`-Identität).
+    func copyValues(from other: UserSettings) {
+        quranDailyGoal = other.quranDailyGoal
+        subhanAllahPerMinute = other.subhanAllahPerMinute
+        alhamdulillahPerMinute = other.alhamdulillahPerMinute
+        allahuAkbarPerMinute = other.allahuAkbarPerMinute
+        istighfarPerMinute = other.istighfarPerMinute
+        salawatPerMinute = other.salawatPerMinute
+        laIlahaIllallahPerMinute = other.laIlahaIllallahPerMinute
+        globalTasbihTempo = other.globalTasbihTempo
+        
+        istighfarEnabled = other.istighfarEnabled
+        salawatEnabled = other.salawatEnabled
+        subhanAllahEnabled = other.subhanAllahEnabled
+        alhamdulillahEnabled = other.alhamdulillahEnabled
+        allahuAkbarEnabled = other.allahuAkbarEnabled
+        laIlahaIllallahEnabled = other.laIlahaIllallahEnabled
+        surahBaqarahEnabled = other.surahBaqarahEnabled
+        
+        istighfarGoal = other.istighfarGoal
+        salawatGoal = other.salawatGoal
+        salawatFridayGoalEnabled = other.salawatFridayGoalEnabled
+        salawatFridayGoal = other.salawatFridayGoal
+        subhanAllahGoal = other.subhanAllahGoal
+        alhamdulillahGoal = other.alhamdulillahGoal
+        allahuAkbarGoal = other.allahuAkbarGoal
+        laIlahaIllallahGoal = other.laIlahaIllallahGoal
+        surahBaqarahGoal = other.surahBaqarahGoal
+        
+        istighfarVersion = other.istighfarVersion
+        salawatVersion = other.salawatVersion
+        
+        showIstighfarKurz = other.showIstighfarKurz
+        showIstighfarExtended = other.showIstighfarExtended
+        showIstighfarGewaltig = other.showIstighfarGewaltig
+        showIstighfarLang = other.showIstighfarLang
+        showIstighfarQuranisch = other.showIstighfarQuranisch
+        showIstighfarYunus = other.showIstighfarYunus
+        
+        showSalawatWaSallim = other.showSalawatWaSallim
+        showSalawatKurz = other.showSalawatKurz
+        showSalawatLang = other.showSalawatLang
+        
+        istighfarKurzBpm = other.istighfarKurzBpm
+        istighfarExtendedBpm = other.istighfarExtendedBpm
+        istighfarGewaltigBpm = other.istighfarGewaltigBpm
+        istighfarLangBpm = other.istighfarLangBpm
+        istighfarQuranischBpm = other.istighfarQuranischBpm
+        istighfarYunusBpm = other.istighfarYunusBpm
+        
+        salawatWaSallimBpm = other.salawatWaSallimBpm
+        salawatKurzBpm = other.salawatKurzBpm
+        salawatLangBpm = other.salawatLangBpm
+        
+        isDarkMode = other.isDarkMode
+        language = other.language
+        showTransliteration = other.showTransliteration
+        
+        adhkarAutoCount = other.adhkarAutoCount
+        tasbihAutoCount = other.tasbihAutoCount
+        tasbihPocketModeEnabled = other.tasbihPocketModeEnabled
+        adhkarAutoAdvance = other.adhkarAutoAdvance
+        
+        adhkarVoiceEnabled = other.adhkarVoiceEnabled
+        adhkarReciter = other.adhkarReciter
+        
+        tasbihVibrationEnabled = other.tasbihVibrationEnabled
+        tasbihVibrationStrength = other.tasbihVibrationStrength
+        defaultAdhkarSpeedStep = other.defaultAdhkarSpeedStep
+        useTajweedHarakat = other.useTajweedHarakat
+        
+        calculationMethodRaw = other.calculationMethodRaw
+        asrSchoolRaw = other.asrSchoolRaw
+        prayerAdhanEnabled = other.prayerAdhanEnabled
+        prayerReminder10MinEnabled = other.prayerReminder10MinEnabled
+        prayerAdhanSound = other.prayerAdhanSound
+        prayerFajrEnabled = other.prayerFajrEnabled
+        prayerDhuhrEnabled = other.prayerDhuhrEnabled
+        prayerAsrEnabled = other.prayerAsrEnabled
+        prayerMaghribEnabled = other.prayerMaghribEnabled
+        prayerIshaEnabled = other.prayerIshaEnabled
+    }
+    
+    /// Für Bestandsdaten ohne `updatedAt` (vor Einführung der Zeitstempel): übernimmt nur vom Standard abweichende Werte,
+    /// damit ein später irrtümlich leer angelegter Datensatz keine bereits angepassten Einstellungen überschreibt.
+    private func mergeLegacyNonDefaultValues(from other: UserSettings, baseline: UserSettings) {
+        func applyIfChanged<T: Equatable>(_ keyPath: ReferenceWritableKeyPath<UserSettings, T>) {
+            let candidate = other[keyPath: keyPath]
+            if candidate != baseline[keyPath: keyPath] {
+                self[keyPath: keyPath] = candidate
+            }
+        }
+        applyIfChanged(\.quranDailyGoal)
+        applyIfChanged(\.subhanAllahPerMinute)
+        applyIfChanged(\.alhamdulillahPerMinute)
+        applyIfChanged(\.allahuAkbarPerMinute)
+        applyIfChanged(\.istighfarPerMinute)
+        applyIfChanged(\.salawatPerMinute)
+        applyIfChanged(\.laIlahaIllallahPerMinute)
+        applyIfChanged(\.globalTasbihTempo)
+        applyIfChanged(\.istighfarEnabled)
+        applyIfChanged(\.salawatEnabled)
+        applyIfChanged(\.subhanAllahEnabled)
+        applyIfChanged(\.alhamdulillahEnabled)
+        applyIfChanged(\.allahuAkbarEnabled)
+        applyIfChanged(\.laIlahaIllallahEnabled)
+        applyIfChanged(\.surahBaqarahEnabled)
+        applyIfChanged(\.istighfarGoal)
+        applyIfChanged(\.salawatGoal)
+        applyIfChanged(\.salawatFridayGoalEnabled)
+        applyIfChanged(\.salawatFridayGoal)
+        applyIfChanged(\.subhanAllahGoal)
+        applyIfChanged(\.alhamdulillahGoal)
+        applyIfChanged(\.allahuAkbarGoal)
+        applyIfChanged(\.laIlahaIllallahGoal)
+        applyIfChanged(\.surahBaqarahGoal)
+        applyIfChanged(\.istighfarVersion)
+        applyIfChanged(\.salawatVersion)
+        applyIfChanged(\.showIstighfarKurz)
+        applyIfChanged(\.showIstighfarExtended)
+        applyIfChanged(\.showIstighfarGewaltig)
+        applyIfChanged(\.showIstighfarLang)
+        applyIfChanged(\.showIstighfarQuranisch)
+        applyIfChanged(\.showIstighfarYunus)
+        applyIfChanged(\.showSalawatWaSallim)
+        applyIfChanged(\.showSalawatKurz)
+        applyIfChanged(\.showSalawatLang)
+        applyIfChanged(\.istighfarKurzBpm)
+        applyIfChanged(\.istighfarExtendedBpm)
+        applyIfChanged(\.istighfarGewaltigBpm)
+        applyIfChanged(\.istighfarLangBpm)
+        applyIfChanged(\.istighfarQuranischBpm)
+        applyIfChanged(\.istighfarYunusBpm)
+        applyIfChanged(\.salawatWaSallimBpm)
+        applyIfChanged(\.salawatKurzBpm)
+        applyIfChanged(\.salawatLangBpm)
+        applyIfChanged(\.isDarkMode)
+        applyIfChanged(\.language)
+        applyIfChanged(\.showTransliteration)
+        applyIfChanged(\.adhkarAutoCount)
+        applyIfChanged(\.tasbihAutoCount)
+        applyIfChanged(\.tasbihPocketModeEnabled)
+        applyIfChanged(\.adhkarAutoAdvance)
+        applyIfChanged(\.adhkarVoiceEnabled)
+        applyIfChanged(\.adhkarReciter)
+        applyIfChanged(\.tasbihVibrationEnabled)
+        applyIfChanged(\.tasbihVibrationStrength)
+        applyIfChanged(\.defaultAdhkarSpeedStep)
+        applyIfChanged(\.useTajweedHarakat)
+        applyIfChanged(\.calculationMethodRaw)
+        applyIfChanged(\.asrSchoolRaw)
+        applyIfChanged(\.prayerAdhanEnabled)
+        applyIfChanged(\.prayerReminder10MinEnabled)
+        applyIfChanged(\.prayerAdhanSound)
+        applyIfChanged(\.prayerFajrEnabled)
+        applyIfChanged(\.prayerDhuhrEnabled)
+        applyIfChanged(\.prayerAsrEnabled)
+        applyIfChanged(\.prayerMaghribEnabled)
+        applyIfChanged(\.prayerIshaEnabled)
+    }
+    
+    /// Einzige zentrale Stelle zum Anlegen und Bereinigen von `UserSettings` in SwiftData:
+    /// - Existiert kein Eintrag -> legt genau einen neuen an.
+    /// - Existiert genau ein Eintrag -> gibt ihn unverändert zurück.
+    /// - Existieren Duplikate -> behält den ältesten Eintrag, übernimmt die Werte des zuletzt geänderten und löscht alle Duplikate.
+    @MainActor
+    @discardableResult
+    static func ensureSingleInstance(in context: ModelContext, logStartupSummary: Bool = false) -> UserSettings {
+        let fetched = (try? context.fetch(FetchDescriptor<UserSettings>())) ?? []
+        let now = Date()
+        
+        if fetched.isEmpty {
+            let created = UserSettings()
+            context.insert(created)
+            try? context.save()
+            if logStartupSummary {
+                print("[UserSettings] Startup-Check: 0 Einträge gefunden -> 1 neuen UserSettings-Datensatz angelegt.")
+            }
+            return created
+        }
+        
+        if fetched.count == 1 {
+            let single = fetched[0]
+            var didInitTimestamps = false
+            if single.createdAt == nil {
+                single.createdAt = now
+                didInitTimestamps = true
+            }
+            if single.updatedAt == nil {
+                single.updatedAt = single.createdAt ?? now
+                didInitTimestamps = true
+            }
+            if didInitTimestamps {
+                try? context.save()
+            }
+            if logStartupSummary {
+                print("[UserSettings] Startup-Check: Exakt 1 UserSettings-Datensatz vorhanden (keine Duplikate).")
+            }
+            return single
+        }
+        
+        // Mehrere Datensätze gefunden -> ältesten behalten, Werte des zuletzt geänderten übernehmen, Rest löschen
+        let indexed = Array(fetched.enumerated())
+        let oldestPair = indexed.min { lhs, rhs in
+            let lCreated = lhs.element.createdAt ?? .distantPast
+            let rCreated = rhs.element.createdAt ?? .distantPast
+            if lCreated != rCreated {
+                return lCreated < rCreated
+            }
+            return lhs.offset < rhs.offset
+        }!
+        let oldest = oldestPair.element
+        
+        let hasExplicitUpdatedAt = fetched.contains { $0.updatedAt != nil }
+        if hasExplicitUpdatedAt {
+            let latestPair = indexed.max { lhs, rhs in
+                let lUpdated = lhs.element.updatedAt ?? lhs.element.createdAt ?? .distantPast
+                let rUpdated = rhs.element.updatedAt ?? rhs.element.createdAt ?? .distantPast
+                if lUpdated != rUpdated {
+                    return lUpdated < rUpdated
+                }
+                return lhs.offset < rhs.offset
+            }!
+            let latest = latestPair.element
+            if latest !== oldest {
+                oldest.copyValues(from: latest)
+            }
+            oldest.updatedAt = latest.updatedAt ?? now
+        } else {
+            // Bestandsdaten ohne Zeitstempel: nicht-Standard-Änderungen jüngerer Einträge übernehmen
+            let baseline = UserSettings()
+            for (_, candidate) in indexed where candidate !== oldest {
+                oldest.mergeLegacyNonDefaultValues(from: candidate, baseline: baseline)
+            }
+            if let savedLang = UserDefaults.standard.string(forKey: "language"), !savedLang.isEmpty {
+                oldest.language = savedLang
+            }
+            oldest.updatedAt = now
+        }
+        
+        if oldest.createdAt == nil {
+            oldest.createdAt = now
+        }
+        
+        let duplicateCount = fetched.count - 1
+        for item in fetched where item !== oldest {
+            context.delete(item)
+        }
+        try? context.save()
+        
+        print("[UserSettings] Startup-Check: WARNUNG – \(fetched.count) UserSettings-Datensätze gefunden! Ältesten behalten, Werte des zuletzt geänderten übernommen und \(duplicateCount) Duplikat(e) gelöscht.")
+        return oldest
     }
     
     func isIslamicFriday(for date: Date = Date()) -> Bool {
@@ -299,8 +565,9 @@ enum VibrationHelper {
                 }
             }
         default:
-            UIImpactFeedbackGenerator(style: isAuto ? .light : .medium)
-                .impactOccurred()
+            let gen = UIImpactFeedbackGenerator(style: isAuto ? .light : .medium)
+            gen.prepare()
+            gen.impactOccurred()
         }
     }
 }
