@@ -970,13 +970,20 @@ struct DhikrDetailView: View {
         }
         .onChange(of: settings.tasbihBeadClickEnabled) { _, enabled in
             if counterState == .running && settings.tasbihAutoCount {
+                let now = Date()
                 if enabled {
-                    TasbihBeadClickPlayer.shared.startSession()
+                    let maghrib = solarManager.getMaghribDate(for: now)
+                    let stopLimit = (maghrib != nil && maghrib! > now) ? maghrib : nil
+                    configureBeadClickCadence(
+                        anchorDate: runStartDate ?? now,
+                        intervalSeconds: interval,
+                        stopAtDate: stopLimit,
+                        now: now
+                    )
                 } else {
                     TasbihBeadClickPlayer.shared.stopSession()
                     liveActivityThrottler.reset()
                 }
-                let now = Date()
                 syncLiveActivity(
                     at: now,
                     countdownAnchor: runStartDate ?? now,
@@ -1262,9 +1269,26 @@ struct DhikrDetailView: View {
         autoTimer = timer
     }
 
+    private func configureBeadClickCadence(
+        anchorDate: Date,
+        intervalSeconds: TimeInterval,
+        stopAtDate: Date?,
+        now: Date
+    ) {
+        TasbihBeadClickPlayer.shared.onScheduledClickPlayed = {
+            guard counterState == .running && settings.tasbihBeadClickEnabled else { return }
+            tickForegroundTimeBasedCounter(at: Date())
+        }
+        TasbihBeadClickPlayer.shared.startCadence(
+            intervalSeconds: intervalSeconds,
+            anchorDate: anchorDate,
+            stopAtDate: stopAtDate,
+            now: now
+        )
+    }
+
     private func startLockedBeadCountingLoop(session: TasbihPersistedLockSession) {
         guard settings.tasbihBeadClickEnabled && settings.tasbihAutoCount else { return }
-        TasbihBeadClickPlayer.shared.startSession()
         lockedBeadActiveSession = session
 
         let lockStart = Date(timeIntervalSince1970: session.lockStartTimestamp)
@@ -1275,6 +1299,18 @@ struct DhikrDetailView: View {
         counterState = .running
 
         let now = Date()
+        var earliestStop = lockStart.addingTimeInterval(maxBackgroundAutoCountDuration)
+        if let maghrib = solarManager.getMaghribDate(for: lockStart), maghrib > lockStart, maghrib < earliestStop {
+            earliestStop = maghrib
+        }
+        let lockInterval = 60.0 / max(0.1, session.tempoPerMinute)
+        configureBeadClickCadence(
+            anchorDate: lockStart,
+            intervalSeconds: lockInterval,
+            stopAtDate: earliestStop,
+            now: now
+        )
+
         tickForegroundTimeBasedCounter(at: now)
         guard counterState == .running, lockedBeadActiveSession != nil else { return }
 
@@ -1295,17 +1331,24 @@ struct DhikrDetailView: View {
         lockedBeadActiveSession = nil
         lockController.reset()
         
-        if settings.tasbihBeadClickEnabled {
-            TasbihBeadClickPlayer.shared.startSession()
-        } else {
-            TasbihBeadClickPlayer.shared.stopSession()
-        }
-        
         let now = Date()
         runStartDate = now
         runStartCount = getCurrentCount()
         runStartSessionCount = sessionCount
         runTempoPerMinute = currentTempoPerMinute
+
+        if settings.tasbihBeadClickEnabled {
+            let maghrib = solarManager.getMaghribDate(for: now)
+            let stopLimit = (maghrib != nil && maghrib! > now) ? maghrib : nil
+            configureBeadClickCadence(
+                anchorDate: now,
+                intervalSeconds: interval,
+                stopAtDate: stopLimit,
+                now: now
+            )
+        } else {
+            TasbihBeadClickPlayer.shared.stopSession()
+        }
         
         updateInAppGoalCountdown(at: now)
         liveActivityThrottler.recordImmediateAnchorPush(count: runStartCount, at: now)
@@ -1321,7 +1364,7 @@ struct DhikrDetailView: View {
         #endif
         updateProximityMonitoring()
         
-        // Sichtbarer Timer dient der Anzeige-Aktualisierung, Haptik und (bei aktivem Perlen-Klick) dem Klick-Ton; Quelle der Zahl bleibt ausschließlich die Zeitformel.
+        // Sichtbarer Timer dient der Anzeige-Aktualisierung und Haptik; Perlen-Klicks sind sample-genau über AVAudioTime vorgeplant.
         scheduleTickTimer()
     }
     
@@ -1332,6 +1375,17 @@ struct DhikrDetailView: View {
         runStartCount = getCurrentCount()
         runStartSessionCount = sessionCount
         runTempoPerMinute = currentTempoPerMinute
+        if settings.tasbihBeadClickEnabled {
+            let maghrib = solarManager.getMaghribDate(for: now)
+            let stopLimit = (maghrib != nil && maghrib! > now) ? maghrib : nil
+            // Tempo- oder Varianten-Wechsel: alle vorgeplanten Klicks sofort verwerfen und ab `now` neu einplanen
+            configureBeadClickCadence(
+                anchorDate: now,
+                intervalSeconds: interval,
+                stopAtDate: stopLimit,
+                now: now
+            )
+        }
         updateInAppGoalCountdown(at: now)
         liveActivityThrottler.recordImmediateAnchorPush(count: runStartCount, at: now)
         syncLiveActivity(
@@ -1387,9 +1441,6 @@ struct DhikrDetailView: View {
                 )
                 if cappedTarget > getCurrentCount() {
                     setRecordCount(cappedTarget, on: todayRecord)
-                    if settings.tasbihBeadClickEnabled {
-                        TasbihBeadClickPlayer.shared.playClick()
-                    }
                     if settings.tasbihVibrationEnabled && TasbihLockCounter.shouldTriggerLockedVibration(
                         forCount: cappedTarget,
                         stepInterval: lockedVibrationStepInterval
@@ -1440,7 +1491,7 @@ struct DhikrDetailView: View {
         }
         
         if settings.tasbihBeadClickEnabled {
-            TasbihBeadClickPlayer.shared.playClick()
+            TasbihBeadClickPlayer.shared.ensureCadenceHealthy(now: now)
         }
         
         let shouldVibrateStep = !isLockedWithBeadClick || TasbihLockCounter.shouldTriggerLockedVibration(
@@ -1543,6 +1594,11 @@ struct DhikrDetailView: View {
             autoTimer?.invalidate()
             autoTimer = nil
             runStartDate = nil
+            // Beim Wechsel in den Hintergrund (z. B. Verlassen der App) sofort alle vorgeplanten Klicks verwerfen;
+            // wird anschließend eine echte Display-Sperre bestätigt, plant startLockedBeadCountingLoop sofort ab lockStart nach.
+            if settings.tasbihBeadClickEnabled {
+                TasbihBeadClickPlayer.shared.cancelScheduledClicks()
+            }
             try? modelContext.save()
             
             let snapshot = makeCurrentLockSessionSnapshot(at: now)
@@ -1729,6 +1785,11 @@ struct DhikrDetailView: View {
             autoTimer?.invalidate()
             autoTimer = nil
             runStartDate = nil
+            // Beim Wechsel in den Hintergrund (z. B. Verlassen der App) sofort alle vorgeplanten Klicks verwerfen;
+            // wird anschließend eine echte Display-Sperre bestätigt, plant startLockedBeadCountingLoop sofort ab lockStart nach.
+            if settings.tasbihBeadClickEnabled {
+                TasbihBeadClickPlayer.shared.cancelScheduledClicks()
+            }
             try? modelContext.save()
             
             // Live Activity einmalig beim Sperren mit den festen Anker-Zeitpunkten aktualisieren

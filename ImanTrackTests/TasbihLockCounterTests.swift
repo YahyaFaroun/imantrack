@@ -731,4 +731,95 @@ struct TasbihLockCounterTests {
         #expect(player.isPlaying == false)
         #expect(player.activeItemId == nil)
     }
+
+    @Test @MainActor func beadClickPreSchedulesRealClicksSampleAccuratelyRefillsAndDiscardsImmediately() async throws {
+        let player = TasbihBeadClickPlayer()
+        defer { player.stopSession() }
+
+        #expect((3...5).contains(TasbihBeadClickPlayer.defaultLookaheadClickCount))
+
+        // 1. Sample-genaue Vorplanung von 5 echten Klicks bei langsamem Dhikr (Sayyidul Istighfar: 11.88 s) – ohne stilles Audio
+        let t0 = Date(timeIntervalSince1970: 1_700_000_000)
+        let slowInterval = 11.88
+        player.startCadence(intervalSeconds: slowInterval, anchorDate: t0, now: t0)
+
+        #expect(player.isSessionActive == true)
+        #expect(player.isEngineRunning == true)
+        #expect(player.attachedPlayerNodeCount == 1) // Ausschließlich clickNode, kein stiller Puffer
+        #expect(player.pendingScheduledClicks.count == 5)
+
+        if player.pendingScheduledClicks.count == 5 {
+            let sr = player.pendingScheduledClicks[0].sampleRate
+            #expect(sr > 0)
+            for idx in 0..<5 {
+                let step = idx + 1
+                let expectedSample = AVAudioFramePosition(llround(Double(step) * slowInterval * sr))
+                #expect(player.pendingScheduledClicks[idx].stepIndex == step)
+                #expect(player.pendingScheduledClicks[idx].sampleTime == expectedSample)
+            }
+        }
+
+        // 2. Tempo-Wechsel (z. B. auf 1.78 s): verwirft sofort alle alten 11.88-s-Klicks und plant 5 neue Klicks sample-genau ein
+        let cancelsBeforeTempoChange = player.cancelCount
+        let tTempoChange = t0.addingTimeInterval(3.0)
+        let mediumInterval = 1.78
+        player.rescheduleCadence(intervalSeconds: mediumInterval, anchorDate: tTempoChange, now: tTempoChange)
+
+        #expect(player.cancelCount == cancelsBeforeTempoChange + 1)
+        #expect(player.pendingScheduledClicks.count == 5)
+        if player.pendingScheduledClicks.count == 5 {
+            let sr = player.pendingScheduledClicks[0].sampleRate
+            let expectedFirstSample = AVAudioFramePosition(llround(mediumInterval * sr))
+            #expect(player.pendingScheduledClicks[0].stepIndex == 1)
+            #expect(player.pendingScheduledClicks[0].sampleTime == expectedFirstSample)
+        }
+
+        // 3. Grenze stopAtDate (z. B. Maghrib / 30-Min-Ende in 4.0 s bei 1.78 s Intervall -> nur Schritte 1 und 2 bei 1.78 s & 3.56 s)
+        player.rescheduleCadence(
+            intervalSeconds: mediumInterval,
+            anchorDate: tTempoChange,
+            stopAtDate: tTempoChange.addingTimeInterval(4.0),
+            now: tTempoChange
+        )
+        #expect(player.pendingScheduledClicks.map(\.stepIndex) == [1, 2])
+
+        // 4. Laufendes Nachplanen im Echtzeit-Lauf der AVAudioEngine + sofortiges Verwerfen beim Verlassen & Stoppen
+        let fastStart = Date()
+        player.startCadence(intervalSeconds: 0.08, anchorDate: fastStart, lookaheadCount: 4, now: fastStart)
+        #expect(player.pendingScheduledClicks.count == 4)
+
+        try await Task.sleep(nanoseconds: 230_000_000)
+        // Mindestens 1–2 Klicks wurden echt abgespielt und die Warteschlange automatisch wieder auf 4 aufgefüllt
+        #expect(player.clickPlayCount >= 1)
+        #expect(player.pendingScheduledClicks.count == 4)
+        if let firstPending = player.pendingScheduledClicks.first {
+            #expect(firstPending.stepIndex >= 2)
+        }
+
+        // Verlassen -> sofortiges Verwerfen aller vorgeplanten Klicks (kein Nachklingen!)
+        player.cancelScheduledClicks()
+        #expect(player.pendingScheduledClicks.isEmpty == true)
+        let countAfterCancel = player.clickPlayCount
+        try await Task.sleep(nanoseconds: 180_000_000)
+        #expect(player.clickPlayCount == countAfterCancel)
+
+        // Stoppen -> Engine & Session komplett aus
+        player.stopSession()
+        #expect(player.isSessionActive == false)
+        #expect(player.isEngineRunning == false)
+        #expect(player.pendingScheduledClicks.isEmpty == true)
+
+        // 5. Option 2 bleibt als Rückfall für langsame Dhikrs intakt
+        let fallbackCatchUp = TasbihLockCounter.evaluateLockCatchUp(
+            TasbihLockCatchUpInput(
+                startDate: t0,
+                unlockDate: t0.addingTimeInterval(120),
+                startCount: 5,
+                tempoPerMinute: 60.0 / slowInterval,
+                dailyGoal: 1_000
+            )
+        )
+        #expect(fallbackCatchUp.creditedToCurrentDay == 10)
+        #expect(fallbackCatchUp.finalCurrentDayCount == 15)
+    }
 }

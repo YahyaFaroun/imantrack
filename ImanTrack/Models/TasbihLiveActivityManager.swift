@@ -130,6 +130,7 @@ public struct StopTasbihLiveActivityIntent: LiveActivityIntent {
     @MainActor
     public func perform() async throws -> some IntentResult {
         let now = Date()
+        TasbihBeadClickPlayer.shared.stopSession()
         let defaults = UserDefaults.standard
         if defaults.bool(forKey: "tasbih_bg_active") {
             defaults.set(now.timeIntervalSince1970, forKey: "tasbih_bg_stopped_at")

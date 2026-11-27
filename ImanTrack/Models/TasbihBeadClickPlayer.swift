@@ -1,25 +1,47 @@
 import Foundation
 import AVFoundation
 
-/// Spielt beim Tasbih-Auto-Counter auf Wunsch einen kurzen, leisen Perlen-Klick (`bead_click.wav`, ~55 ms) ab
-/// und hält die `AVAudioSession` (`.playback`, `.mixWithOthers`) ausschließlich während des aktiven Zählens offen.
-/// Sobald `stopSession()` aufgerufen wird, werden `AVAudioEngine` und `AVAudioSession` sofort deaktiviert (0 % Akkuverbrauch im Ruhezustand).
+/// Spielt beim Tasbih-Auto-Counter auf Wunsch einen kurzen, leisen Perlen-Klick (`bead_click.wav`, ~55 ms) ab,
+/// plant die nächsten 3–5 echten Klicks sample-genau mit `AVAudioTime` im Voraus auf `clickNode` ein und plant laufend nach.
+/// Kein stilles Audio. Beim Stoppen, Tempo-Wechsel und Verlassen werden alle vorgeplanten Klicks sofort verworfen.
 @MainActor
 final class TasbihBeadClickPlayer {
     static let shared = TasbihBeadClickPlayer()
 
     static let bundledAudioFileName = "bead_click"
     static let bundledAudioFileExtension = "wav"
+    /// Anzahl der im Voraus sample-genau eingeplanten echten Klick-Buffer (Soll: 3–5).
+    static let defaultLookaheadClickCount = 5
+
+    struct ScheduledClickInfo: Equatable, Sendable {
+        let stepIndex: Int
+        let sampleTime: AVAudioFramePosition
+        let sampleRate: Double
+        let scheduledFireDate: Date
+    }
 
     private(set) var isSessionActive: Bool = false
     private(set) var clickPlayCount: Int = 0
+    private(set) var cancelCount: Int = 0
+    private(set) var pendingScheduledClicks: [ScheduledClickInfo] = []
     private(set) var configuredCategory: AVAudioSession.Category? = nil
     private(set) var configuredOptions: AVAudioSession.CategoryOptions = []
+
+    /// Optionaler Callback auf dem MainActor, sobald ein vorgeplanter Klick abgespielt wurde (z. B. für gesperrtes Weiterzählen & Vibration).
+    var onScheduledClickPlayed: (@MainActor () -> Void)? = nil
 
     private var engine: AVAudioEngine? = nil
     private var clickNode: AVAudioPlayerNode? = nil
     private var clickBuffer: AVAudioPCMBuffer? = nil
     private var interruptionObserver: NSObjectProtocol? = nil
+
+    private var scheduleGeneration: UInt64 = 0
+    private var cadenceIntervalSeconds: TimeInterval? = nil
+    private var cadenceAnchorDate: Date? = nil
+    private var cadenceStopAtDate: Date? = nil
+    private var lookaheadClickCount: Int = defaultLookaheadClickCount
+    private var nodeTimelineOriginDate: Date? = nil
+    private var highestScheduledStepIndex: Int = 0
 
     var isEngineRunning: Bool {
         engine?.isRunning ?? false
@@ -92,7 +114,113 @@ final class TasbihBeadClickPlayer {
         }
     }
 
-    /// Spielt den kurzen Perlen-Klick sofort latenzfrei ab (nur wenn die Session aktiv ist).
+    /// Startet die Audio-Session und plant die nächsten 3–5 echten Klicks sample-genau mit `AVAudioTime` auf `clickNode` im Voraus ein.
+    /// Bereits zuvor eingeplante Klicks werden dabei verworfen.
+    func startCadence(
+        intervalSeconds: TimeInterval,
+        anchorDate: Date,
+        stopAtDate: Date? = nil,
+        lookaheadCount: Int = defaultLookaheadClickCount,
+        now: Date = Date()
+    ) {
+        if !isSessionActive || !isEngineRunning {
+            startSession()
+        }
+        guard isSessionActive, let clickBuffer, let clickNode else { return }
+
+        if let engine, !engine.isRunning {
+            do {
+                #if os(iOS) && !SKIP
+                try AVAudioSession.sharedInstance().setActive(true)
+                #endif
+                try engine.start()
+            } catch {
+                print("[BeadClick] Could not start engine for cadence: \(error)")
+                return
+            }
+        }
+
+        let hadScheduled = !pendingScheduledClicks.isEmpty
+        scheduleGeneration &+= 1
+        pendingScheduledClicks.removeAll()
+
+        // Verwirft sofort alle vorherigen Buffer auf clickNode und setzt die Player-Sample-Timeline exakt bei `now` auf Sample 0.
+        clickNode.stop()
+        clickNode.play()
+        if hadScheduled {
+            cancelCount += 1
+        }
+
+        let safeInterval = max(0.05, intervalSeconds)
+        self.cadenceIntervalSeconds = safeInterval
+        self.cadenceAnchorDate = anchorDate
+        self.cadenceStopAtDate = stopAtDate
+        self.lookaheadClickCount = min(max(lookaheadCount, 3), 5)
+        self.nodeTimelineOriginDate = now
+
+        let elapsed = max(0.0, now.timeIntervalSince(anchorDate))
+        let alreadyPassedSteps = Int(floor((elapsed + 1e-6) / safeInterval))
+        self.highestScheduledStepIndex = max(0, alreadyPassedSteps)
+
+        _ = clickBuffer
+        refillScheduledClicks()
+    }
+
+    /// Verwirft bei einem Tempo- oder Varianten-Wechsel sofort alle vorgeplanten Klicks und plant ab `anchorDate` neu ein.
+    func rescheduleCadence(
+        intervalSeconds: TimeInterval,
+        anchorDate: Date,
+        stopAtDate: Date? = nil,
+        lookaheadCount: Int = defaultLookaheadClickCount,
+        now: Date = Date()
+    ) {
+        startCadence(
+            intervalSeconds: intervalSeconds,
+            anchorDate: anchorDate,
+            stopAtDate: stopAtDate,
+            lookaheadCount: lookaheadCount,
+            now: now
+        )
+    }
+
+    /// Prüft im laufenden Betrieb, ob Engine und Vorplanung aktiv sind, und füllt bei Bedarf fehlende Klick-Buffer nach
+    /// (ohne laufende vorgeplante Klicks zu unterbrechen).
+    func ensureCadenceHealthy(now: Date = Date()) {
+        guard isSessionActive,
+              let interval = cadenceIntervalSeconds,
+              let anchor = cadenceAnchorDate else {
+            return
+        }
+        if !isEngineRunning {
+            startCadence(
+                intervalSeconds: interval,
+                anchorDate: anchor,
+                stopAtDate: cadenceStopAtDate,
+                lookaheadCount: lookaheadClickCount,
+                now: now
+            )
+            return
+        }
+        refillScheduledClicks()
+    }
+
+    /// Verwirft sofort alle auf `clickNode` vorgeplanten Klicks (z. B. beim Stoppen, Tempo-Wechsel oder Verlassen).
+    func cancelScheduledClicks() {
+        let hadScheduled = !pendingScheduledClicks.isEmpty || cadenceIntervalSeconds != nil
+        scheduleGeneration &+= 1
+        pendingScheduledClicks.removeAll()
+        cadenceIntervalSeconds = nil
+        cadenceAnchorDate = nil
+        cadenceStopAtDate = nil
+        nodeTimelineOriginDate = nil
+        highestScheduledStepIndex = 0
+        clickNode?.stop()
+        if hadScheduled {
+            cancelCount += 1
+        }
+    }
+
+    /// Spielt einen einzelnen kurzen Perlen-Klick sofort ab (nur wenn die Session aktiv ist).
     func playClick() {
         guard isSessionActive else { return }
         loadBuffersIfNeeded()
@@ -118,13 +246,14 @@ final class TasbihBeadClickPlayer {
         clickPlayCount += 1
     }
 
-    /// Beendet sofort alle Audio-Nodes, stoppt die `AVAudioEngine` und deaktiviert die `AVAudioSession`,
+    /// Verwirft sofort alle vorgeplanten Klicks, stoppt die `AVAudioEngine` und deaktiviert die `AVAudioSession`,
     /// damit keinerlei Hintergrund-Audio mehr aktiv bleibt.
     func stopSession() {
+        cancelScheduledClicks()
+        onScheduledClickPlayed = nil
         isSessionActive = false
         removeInterruptionObserver()
 
-        clickNode?.stop()
         if let engine {
             if engine.isRunning {
                 engine.stop()
@@ -143,6 +272,59 @@ final class TasbihBeadClickPlayer {
             // Ignorieren, falls noch ein anderer Audio-Stream aktiv ist oder Session bereits inaktiv war
         }
         #endif
+    }
+
+    private func refillScheduledClicks() {
+        guard isSessionActive,
+              let clickBuffer,
+              let clickNode,
+              let interval = cadenceIntervalSeconds,
+              let anchorDate = cadenceAnchorDate,
+              let originDate = nodeTimelineOriginDate else {
+            return
+        }
+        let sampleRate = clickBuffer.format.sampleRate
+        guard sampleRate > 0 else { return }
+
+        if !clickNode.isPlaying {
+            clickNode.play()
+        }
+
+        let gen = scheduleGeneration
+        while pendingScheduledClicks.count < lookaheadClickCount {
+            let nextStep = highestScheduledStepIndex + 1
+            let fireDate = anchorDate.addingTimeInterval(Double(nextStep) * interval)
+            if let stopAt = cadenceStopAtDate, fireDate > stopAt.addingTimeInterval(0.001) {
+                break
+            }
+
+            let offsetFromOrigin = max(0.0, fireDate.timeIntervalSince(originDate))
+            let samplePos = AVAudioFramePosition(llround(offsetFromOrigin * sampleRate))
+            let audioTime = AVAudioTime(sampleTime: samplePos, atRate: sampleRate)
+
+            let info = ScheduledClickInfo(
+                stepIndex: nextStep,
+                sampleTime: samplePos,
+                sampleRate: sampleRate,
+                scheduledFireDate: fireDate
+            )
+            highestScheduledStepIndex = nextStep
+            pendingScheduledClicks.append(info)
+
+            clickNode.scheduleBuffer(clickBuffer, at: audioTime, options: []) { [weak self] in
+                Task { @MainActor [weak self] in
+                    self?.handleScheduledBufferCompleted(stepIndex: nextStep, generation: gen)
+                }
+            }
+        }
+    }
+
+    private func handleScheduledBufferCompleted(stepIndex: Int, generation: UInt64) {
+        guard isSessionActive, scheduleGeneration == generation else { return }
+        pendingScheduledClicks.removeAll { $0.stepIndex == stepIndex }
+        clickPlayCount += 1
+        refillScheduledClicks()
+        onScheduledClickPlayed?()
     }
 
     private func loadBuffersIfNeeded() {
@@ -193,7 +375,16 @@ final class TasbihBeadClickPlayer {
                         if let engine = self.engine, !engine.isRunning {
                             try? engine.start()
                         }
-                        if let clickNode = self.clickNode, !clickNode.isPlaying {
+                        if let interval = self.cadenceIntervalSeconds,
+                           let anchor = self.cadenceAnchorDate {
+                            self.startCadence(
+                                intervalSeconds: interval,
+                                anchorDate: anchor,
+                                stopAtDate: self.cadenceStopAtDate,
+                                lookaheadCount: self.lookaheadClickCount,
+                                now: Date()
+                            )
+                        } else if let clickNode = self.clickNode, !clickNode.isPlaying {
                             clickNode.play()
                         }
                     }
