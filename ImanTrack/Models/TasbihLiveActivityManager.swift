@@ -13,6 +13,7 @@ public struct TasbihActivityAttributes: ActivityAttributes {
         public var tempoPerMinute: Int
         public var formattedCount: String
         public var formattedTempoRate: String
+        public var formattedStartSummary: String
         public var goalInPrefix: String
         public var goalReachedTitle: String
         public var isGoalReached: Bool
@@ -30,6 +31,7 @@ public struct TasbihActivityAttributes: ActivityAttributes {
             tempoPerMinute: Int,
             formattedCount: String,
             formattedTempoRate: String,
+            formattedStartSummary: String,
             goalInPrefix: String,
             goalReachedTitle: String,
             isGoalReached: Bool,
@@ -46,6 +48,7 @@ public struct TasbihActivityAttributes: ActivityAttributes {
             self.tempoPerMinute = tempoPerMinute
             self.formattedCount = formattedCount
             self.formattedTempoRate = formattedTempoRate
+            self.formattedStartSummary = formattedStartSummary
             self.goalInPrefix = goalInPrefix
             self.goalReachedTitle = goalReachedTitle
             self.isGoalReached = isGoalReached
@@ -186,7 +189,6 @@ final class TasbihLiveActivityManager {
         maghribDate: Date?,
         language: String
     ) {
-        // Wurde die Live Activity vom Nutzer weggewischt, wird sie in dieser Session NICHT neu erzeugt oder aktualisiert.
         guard !isDismissedForCurrentSession else { return }
         
         #if canImport(ActivityKit) && os(iOS)
@@ -197,7 +199,6 @@ final class TasbihLiveActivityManager {
             await startTask?.value
             guard let self = self, !self.isDismissedForCurrentSession else { return }
             
-            // Nur bestehende aktive/stale Live Activity aktualisieren – niemals automatisch neu erzeugen.
             guard let active = Activity<TasbihActivityAttributes>.activities.first(where: {
                 $0.activityState == .active || $0.activityState == .stale
             }) else {
@@ -255,7 +256,6 @@ final class TasbihLiveActivityManager {
             for await activityState in activity.activityStateUpdates {
                 guard !Task.isCancelled else { break }
                 if activityState == .dismissed {
-                    // Nur die Anzeige wurde vom Nutzer weggewischt; Zählung läuft unverändert weiter.
                     self?.markDismissedByUser()
                     break
                 } else if activityState == .ended {
@@ -290,11 +290,16 @@ final class TasbihLiveActivityManager {
             format: L10n.tr("tasbih_live_rate_per_min_fmt", language),
             formattedRateNum
         )
+        let formattedStartSummary = TasbihLockCounter.formattedStartSummaryText(
+            startCount: safeCount,
+            dailyGoal: safeGoal,
+            tempoPerMinute: safeTempo,
+            language: language
+        )
         let goalInPrefix = L10n.tr("tasbih_live_goal_in", language)
         let goalReachedTitle = L10n.tr("tasbih_live_goal_reached", language)
         let isGoalReached = safeCount >= safeGoal
         
-        // Automatische Grenzen der Sitzung: 30 Minuten oder Maghrib (Tagesziel beendet die Sitzung nicht).
         var earliestStop = now.addingTimeInterval(maxBackgroundDuration)
         if let maghrib = maghribDate, maghrib > now, maghrib < earliestStop {
             earliestStop = maghrib
@@ -331,6 +336,7 @@ final class TasbihLiveActivityManager {
             tempoPerMinute: displayRate,
             formattedCount: formattedCount,
             formattedTempoRate: formattedTempoRate,
+            formattedStartSummary: formattedStartSummary,
             goalInPrefix: goalInPrefix,
             goalReachedTitle: goalReachedTitle,
             isGoalReached: isGoalReached,

@@ -93,6 +93,64 @@ enum TasbihLockCounter {
         return min(safeStart + added, maxCountLimit)
     }
 
+    /// Verbleibende Sekunden bis zum Tagesziel aus aktuellem (ggf. gebrochenem) Zählerstand, Tagesziel und Tempo.
+    /// Gibt `nil` zurück, sobald das Ziel erreicht/überschritten ist oder Tempo <= 0.
+    nonisolated static func remainingSecondsToGoal(
+        currentCount: Double,
+        dailyGoal: Int,
+        tempoPerMinute: Double
+    ) -> Int? {
+        let safeGoal = max(1, dailyGoal)
+        let safeCount = max(0.0, currentCount)
+        guard tempoPerMinute > 0, safeCount < Double(safeGoal) else { return nil }
+        let remainingCounts = Double(safeGoal) - safeCount
+        let rawSeconds = (remainingCounts * 60.0) / tempoPerMinute
+        return max(1, Int(ceil(rawSeconds - 1e-9)))
+    }
+
+    /// Formatiert Sekunden als "mm:ss" (z. B. 836s -> "13:56", 200s -> "03:20", 5s -> "00:05").
+    nonisolated static func formatCountdownMMSS(_ totalSeconds: Int) -> String {
+        let clamped = max(0, totalSeconds)
+        let minutes = clamped / 60
+        let seconds = clamped % 60
+        return String(format: "%02d:%02d", minutes, seconds)
+    }
+
+    /// Lokalisierter "Ziel in mm:ss"-Text (gleicher Schlüssel `tasbih_live_goal_in` wie in der Live Activity).
+    static func formattedGoalCountdownText(
+        currentCount: Double,
+        dailyGoal: Int,
+        tempoPerMinute: Double,
+        language: String
+    ) -> String? {
+        guard let remaining = remainingSecondsToGoal(
+            currentCount: currentCount,
+            dailyGoal: dailyGoal,
+            tempoPerMinute: tempoPerMinute
+        ) else {
+            return nil
+        }
+        return "\(L10n.tr("tasbih_live_goal_in", language)) \(formatCountdownMMSS(remaining))"
+    }
+
+    /// Lokalisierter Startwert-Text für die Live Activity, z. B. "Start: 28 / 500 · 34/Min".
+    static func formattedStartSummaryText(
+        startCount: Int,
+        dailyGoal: Int,
+        tempoPerMinute: Double,
+        language: String
+    ) -> String {
+        let safeCount = max(0, startCount)
+        let safeGoal = max(1, dailyGoal)
+        let displayRate = max(1, Int(max(0.1, tempoPerMinute).rounded()))
+        return String(
+            format: L10n.tr("tasbih_live_start_fmt", language),
+            TasbihLiveActivityManager.formatNumber(safeCount),
+            TasbihLiveActivityManager.formatNumber(safeGoal),
+            TasbihLiveActivityManager.formatNumber(displayRate)
+        )
+    }
+
     /// Wertet die gutzuschreibende Zählung nach einer Display-Sperre inklusive aller Grenzen (a–d) aus.
     nonisolated static func evaluateLockCatchUp(_ input: TasbihLockCatchUpInput) -> TasbihLockCatchUpResult {
         let safeStartCount = max(0, input.startCount)

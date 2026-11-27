@@ -59,6 +59,7 @@ struct DhikrDetailView: View {
     @State private var lockConfirmationCreditedCount: Int? = nil
     @State private var correctionTargetDate: Date? = nil
     @State private var caughtUpCountBadge: Int? = nil
+    @State private var inAppGoalCountdownText: String? = nil
     private let maxBackgroundAutoCountDuration: TimeInterval = 30 * 60 // Max. 30 Minuten Auto-Stopp bei gesperrtem Display
     @FocusState var isTextFieldFocused: Bool
     
@@ -181,18 +182,18 @@ struct DhikrDetailView: View {
         switch type {
         case .istighfar:
             guard index < activeIstighfarCases.count else { return "" }
-            return activeIstighfarCases[index].displayName(for: settings.language)
+            return activeIstighfarCases[index].displayName(for: effectiveLanguage)
         case .salawat:
             guard index < activeSalawatCases.count else { return "" }
-            return activeSalawatCases[index].displayName(for: settings.language)
+            return activeSalawatCases[index].displayName(for: effectiveLanguage)
         case .subhanAllah:
-            return L10n.tr("tasbih_subhanallah_trans", settings.language)
+            return L10n.tr("tasbih_subhanallah_trans", effectiveLanguage)
         case .alhamdulillah:
-            return L10n.tr("tasbih_alhamdulillah_trans", settings.language)
+            return L10n.tr("tasbih_alhamdulillah_trans", effectiveLanguage)
         case .allahuAkbar:
-            return L10n.tr("tasbih_lahawla_trans", settings.language)
+            return L10n.tr("tasbih_lahawla_trans", effectiveLanguage)
         case .laIlahaIllallah:
-            return L10n.tr("tasbih_lailahaillallah_trans", settings.language)
+            return L10n.tr("tasbih_lailahaillallah_trans", effectiveLanguage)
         }
     }
     
@@ -206,10 +207,10 @@ struct DhikrDetailView: View {
         switch type {
         case .istighfar:
             guard index < activeIstighfarCases.count else { return "" }
-            return activeIstighfarCases[index].subtitle(for: settings.language)
+            return activeIstighfarCases[index].subtitle(for: effectiveLanguage)
         case .salawat:
             guard index < activeSalawatCases.count else { return "" }
-            return activeSalawatCases[index].subtitle(for: settings.language)
+            return activeSalawatCases[index].subtitle(for: effectiveLanguage)
         default: return transliteration
         }
     }
@@ -373,7 +374,7 @@ struct DhikrDetailView: View {
     private var ringColor: Color {
         switch counterState {
         case .idle, .paused:
-            return Color(red: 35 / 255, green: 9 / 255, blue: 9 / 255)
+            return settings.isDarkMode ? Color.white.opacity(0.15) : Color.black.opacity(0.18)
         case .running:
             return Theme.islamicGreen
         }
@@ -438,7 +439,7 @@ struct DhikrDetailView: View {
     }
     
     var body: some View {
-        let lang = settings.language
+        let lang = effectiveLanguage
         ZStack {
             Theme.background.ignoresSafeArea()
             
@@ -477,7 +478,7 @@ struct DhikrDetailView: View {
                     ForEach(0..<pageCount, id: \.self) { index in
                         let arText = titleArFor(index)
                         let transText = transliterationFor(index)
-                        let hasTrans = settings.language != "ar" && settings.showTransliteration && !transText.isEmpty
+                        let hasTrans = effectiveLanguage != "ar" && settings.showTransliteration && !transText.isEmpty
                         let arSize = arabicFontSizeFor(arText)
                         let arSpacing = arabicLineSpacingFor(arText)
                         let transSize = transliterationFontSizeFor(transText)
@@ -565,7 +566,7 @@ struct DhikrDetailView: View {
                                 .font(.system(size: 16, weight: .medium, design: .rounded))
                                 .foregroundColor(.gray.opacity(0.8))
                             if isFridaySalawatGoalActive {
-                                Text(L10n.tr("salawat_friday_goal", settings.language))
+                                Text(L10n.tr("salawat_friday_goal", effectiveLanguage))
                                     .font(.system(size: 11, weight: .semibold))
                                     .foregroundColor(Theme.islamicGreen)
                             }
@@ -585,7 +586,7 @@ struct DhikrDetailView: View {
                     .multilineTextAlignment(.center)
                     .overlay(alignment: .top) {
                         if let caughtUp = caughtUpCountBadge, caughtUp > 0 {
-                            Text(String(format: L10n.tr("tasbih_bg_caught_up_fmt", settings.language), formatNumber(caughtUp)))
+                            Text(String(format: L10n.tr("tasbih_bg_caught_up_fmt", effectiveLanguage), formatNumber(caughtUp)))
                                 .font(.system(size: 12, weight: .bold, design: .rounded))
                                 .foregroundColor(.white)
                                 .padding(.horizontal, 10)
@@ -601,6 +602,24 @@ struct DhikrDetailView: View {
                 .onTapGesture {
                     handleCircleTap()
                 }
+
+                // Live-Countdown bis zum Tagesziel direkt unter dem Zähler (nur bei laufendem Auto-Counter vor Zielerreichung)
+                Group {
+                    if settings.tasbihAutoCount,
+                       counterState == .running,
+                       getCurrentCount() < currentGoal,
+                       let countdownLabel = inAppGoalCountdownText {
+                        Text(countdownLabel)
+                            .font(.system(size: 14, weight: .medium, design: .rounded))
+                            .monospacedDigit()
+                            .foregroundColor(.secondary)
+                            .transition(.opacity)
+                    } else {
+                        Color.clear
+                    }
+                }
+                .frame(height: 20)
+                .padding(.top, 10)
 
                 // Freier Bereich unterhalb des Zählkreises (symmetrisch zum oberen Bereich)
                 Spacer(minLength: 8)
@@ -630,7 +649,7 @@ struct DhikrDetailView: View {
                     // Mitte: Kompakte Drei-Stufen-Auswahl (Langsam / Normal / Schnell)
                     CompactTasbihSpeedSelector(
                         currentStep: currentSpeedStep,
-                        language: settings.language,
+                        language: effectiveLanguage,
                         onSelectStep: { newStep in
                             saveSpeedStep(newStep, forIndex: selectedIndex)
                         }
@@ -954,9 +973,15 @@ struct DhikrDetailView: View {
             let stoppedAt = (notification.userInfo?["stoppedAt"] as? Date) ?? Date()
             handleLiveActivityStopRequest(stoppedAt: stoppedAt)
         }
+        .onChange(of: effectiveLanguage) { _, _ in
+            updateInAppGoalCountdown()
+            if counterState == .running {
+                syncLiveActivity(isNewStart: false)
+            }
+        }
         .sheet(isPresented: $showInfoSheet) {
             TranslationSheet(
-                language: settings.language,
+                language: effectiveLanguage,
                 title: localizedTitle,
                 translation: currentTranslation
             )
@@ -1121,6 +1146,27 @@ struct DhikrDetailView: View {
     
     // MARK: - Zeitbasierter Auto-Counter (Vordergrund & Display-Sperre)
     
+    private func updateInAppGoalCountdown(at now: Date = Date()) {
+        guard settings.tasbihAutoCount,
+              counterState == .running,
+              getCurrentCount() < currentGoal else {
+            if inAppGoalCountdownText != nil {
+                inAppGoalCountdownText = nil
+            }
+            return
+        }
+        let exact = currentExactProgressCount(at: now)
+        let nextText = TasbihLockCounter.formattedGoalCountdownText(
+            currentCount: exact,
+            dailyGoal: currentGoal,
+            tempoPerMinute: currentTempoPerMinute,
+            language: effectiveLanguage
+        )
+        if inAppGoalCountdownText != nextText {
+            inAppGoalCountdownText = nextText
+        }
+    }
+    
     private func startTimer(preserveExistingLiveActivity: Bool = false) {
         autoTimer?.invalidate()
         autoTimer = nil
@@ -1132,6 +1178,7 @@ struct DhikrDetailView: View {
         runStartSessionCount = sessionCount
         runTempoPerMinute = currentTempoPerMinute
         
+        updateInAppGoalCountdown(at: now)
         syncLiveActivity(isNewStart: !preserveExistingLiveActivity)
         #if os(iOS) && !SKIP
         UIApplication.shared.isIdleTimerDisabled = true
@@ -1155,6 +1202,7 @@ struct DhikrDetailView: View {
         runStartCount = getCurrentCount()
         runStartSessionCount = sessionCount
         runTempoPerMinute = currentTempoPerMinute
+        updateInAppGoalCountdown(at: now)
         syncLiveActivity(isNewStart: false)
     }
     
@@ -1167,10 +1215,14 @@ struct DhikrDetailView: View {
             tempoPerMinute: runTempoPerMinute
         )
         let previousCount = getCurrentCount()
-        guard targetCount > previousCount else { return }
+        guard targetCount > previousCount else {
+            updateInAppGoalCountdown(at: now)
+            return
+        }
         
         setRecordCount(targetCount, on: todayRecord)
         sessionCount = runStartSessionCount + (targetCount - runStartCount)
+        updateInAppGoalCountdown(at: now)
         
         if settings.tasbihVibrationEnabled {
             #if os(iOS) && !SKIP
@@ -1207,6 +1259,7 @@ struct DhikrDetailView: View {
         autoTimer?.invalidate()
         autoTimer = nil
         runStartDate = nil
+        inAppGoalCountdownText = nil
         TasbihLockSessionStore.clearActiveSession()
         TasbihLiveActivityManager.shared.endSession()
         #if os(iOS) && !SKIP

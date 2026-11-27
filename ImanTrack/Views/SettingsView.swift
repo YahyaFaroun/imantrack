@@ -188,10 +188,16 @@ struct SettingsView: View {
         let s = settingsList.first ?? UserSettings()
         if settingsList.isEmpty {
             modelContext.insert(s)
+            s.isDarkMode = isDarkMode
+            s.language = language
+            s.showTransliteration = showTransliteration
+        } else {
+            for item in settingsList {
+                item.isDarkMode = isDarkMode
+                item.language = language
+                item.showTransliteration = showTransliteration
+            }
         }
-        s.isDarkMode = isDarkMode
-        s.language = language
-        s.showTransliteration = showTransliteration
         UserDefaults.standard.set(language, forKey: "language")
         try? modelContext.save()
     }

@@ -11,6 +11,7 @@ public struct TasbihActivityAttributes: ActivityAttributes {
         public var tempoPerMinute: Int
         public var formattedCount: String
         public var formattedTempoRate: String
+        public var formattedStartSummary: String
         public var goalInPrefix: String
         public var goalReachedTitle: String
         public var isGoalReached: Bool
@@ -28,6 +29,7 @@ public struct TasbihActivityAttributes: ActivityAttributes {
             tempoPerMinute: Int,
             formattedCount: String,
             formattedTempoRate: String,
+            formattedStartSummary: String,
             goalInPrefix: String,
             goalReachedTitle: String,
             isGoalReached: Bool,
@@ -44,6 +46,7 @@ public struct TasbihActivityAttributes: ActivityAttributes {
             self.tempoPerMinute = tempoPerMinute
             self.formattedCount = formattedCount
             self.formattedTempoRate = formattedTempoRate
+            self.formattedStartSummary = formattedStartSummary
             self.goalInPrefix = goalInPrefix
             self.goalReachedTitle = goalReachedTitle
             self.isGoalReached = isGoalReached
@@ -113,8 +116,6 @@ private struct TasbihLiveProgressRingView: View {
                 Circle()
                     .stroke(WidgetTheme.islamicGreen, lineWidth: lineWidth)
             } else {
-                // Nativer .circular-Stil mit timerInterval wird von iOS WidgetKit/ActivityKit
-                // direkt auf dem Sperrbildschirm und in der Dynamic Island live animiert.
                 ProgressView(
                     timerInterval: state.progressStartDate...state.estimatedGoalDate,
                     countsDown: false,
@@ -142,7 +143,7 @@ private struct TasbihLiveActivityRowContent: View {
                 lineWidth: 5
             )
             
-            // 2. Mitte: Übersetzter Dhikr-Titel, Zählerstand + Tempo ("108 · +60/Min"), Ziel-Countdown / Ziel erreicht + Uhr
+            // 2. Mitte: Kategorie-Titel, großer Ziel-Countdown / "Ziel erreicht ✓", darunter Startwert · Tempo (+ Sitzungsuhr)
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 5) {
                     Circle()
@@ -155,63 +156,67 @@ private struct TasbihLiveActivityRowContent: View {
                         .lineLimit(1)
                 }
                 
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text(state.formattedCount)
-                        .font(.system(size: 25, weight: .bold, design: .rounded))
-                        .monospacedDigit()
-                        .foregroundColor(.white)
-                        .lineLimit(1)
-                    
-                    Text("· \(state.formattedTempoRate)")
-                        .font(.system(size: 14, weight: .semibold, design: .rounded))
-                        .monospacedDigit()
-                        .foregroundColor(WidgetTheme.islamicGreen)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
-                }
-                
                 if state.isGoalReached {
-                    HStack(spacing: 4) {
-                        Image(systemName: "checkmark")
-                            .font(.system(size: 10, weight: .bold))
-                            .foregroundColor(WidgetTheme.islamicGreen)
-                        
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
                         Text(state.goalReachedTitle)
-                            .font(.system(size: 12, weight: .medium, design: .rounded))
+                            .font(.system(size: 20, weight: .bold, design: .rounded))
+                            .foregroundColor(.white)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                        
+                        Text("✓")
+                            .font(.system(size: 20, weight: .bold, design: .rounded))
+                            .foregroundColor(WidgetTheme.islamicGreen)
+                    }
+                    
+                    HStack(spacing: 4) {
+                        Text(state.formattedStartSummary)
+                            .font(.system(size: 11.5, weight: .medium, design: .rounded))
+                            .monospacedDigit()
                             .foregroundColor(.white.opacity(0.55))
                             .lineLimit(1)
-                            .fixedSize(horizontal: true, vertical: false)
+                            .minimumScaleFactor(0.75)
+                            .layoutPriority(1)
                         
                         Text("·")
-                            .font(.system(size: 12, weight: .bold))
+                            .font(.system(size: 11.5, weight: .bold))
                             .foregroundColor(.white.opacity(0.45))
                         
                         Text(
                             timerInterval: state.sessionStartDate...state.autoStopDate,
                             countsDown: false
                         )
-                        .font(.system(size: 12, weight: .medium, design: .rounded))
+                        .font(.system(size: 11.5, weight: .medium, design: .rounded))
                         .monospacedDigit()
                         .foregroundColor(.white.opacity(0.55))
                         .lineLimit(1)
+                        .frame(width: 40, alignment: .leading)
                     }
                 } else {
-                    HStack(spacing: 4) {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
                         Text(state.goalInPrefix)
-                            .font(.system(size: 12, weight: .medium, design: .rounded))
-                            .foregroundColor(.white.opacity(0.55))
+                            .font(.system(size: 21, weight: .bold, design: .rounded))
+                            .foregroundColor(.white)
                             .lineLimit(1)
+                            .minimumScaleFactor(0.8)
                             .fixedSize(horizontal: true, vertical: false)
                         
                         Text(
                             timerInterval: state.countdownStartDate...state.estimatedGoalDate,
                             countsDown: true
                         )
+                        .font(.system(size: 22, weight: .bold, design: .rounded))
+                        .monospacedDigit()
+                        .foregroundColor(.white)
+                        .lineLimit(1)
+                    }
+                    
+                    Text(state.formattedStartSummary)
                         .font(.system(size: 12, weight: .medium, design: .rounded))
                         .monospacedDigit()
                         .foregroundColor(.white.opacity(0.55))
                         .lineLimit(1)
-                    }
+                        .minimumScaleFactor(0.8)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -272,11 +277,22 @@ struct TasbihLiveActivityWidget: Widget {
                     lineWidth: 2.5
                 )
             } compactTrailing: {
-                Text(context.state.formattedCount)
-                    .font(.system(size: 13, weight: .bold, design: .rounded))
+                if context.state.isGoalReached {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundColor(WidgetTheme.islamicGreen)
+                } else {
+                    Text(
+                        timerInterval: context.state.countdownStartDate...context.state.estimatedGoalDate,
+                        countsDown: true
+                    )
+                    .font(.system(size: 12, weight: .semibold, design: .rounded))
                     .monospacedDigit()
                     .foregroundColor(.white)
                     .lineLimit(1)
+                    .multilineTextAlignment(.trailing)
+                    .frame(maxWidth: 52)
+                }
             } minimal: {
                 TasbihLiveProgressRingView(
                     state: context.state,

@@ -15,7 +15,15 @@
   "actual_count": {
     "de": "Tatsächliche Anzahl",
     "en": "Actual count",
-    "ar": "العدد الفعلي"
+    "ar": "العدد الفعلي",
+    "tr": "Gerçek sayı",
+    "id": "Jumlah sebenarnya",
+    "ms": "Jumlah sebenar",
+    "fr": "Nombre réel",
+    "es": "Cantidad real",
+    "ur": "اصل تعداد",
+    "ru": "Фактическое количество",
+    "bn": "প্রকৃত সংখ্যা"
   },
   "add": {
     "de": "Hinzufügen",
@@ -393,22 +401,54 @@
   "amount": {
     "de": "Anzahl",
     "en": "Amount",
-    "ar": "العدد"
+    "ar": "العدد",
+    "tr": "Adet",
+    "id": "Jumlah",
+    "ms": "Jumlah",
+    "fr": "Nombre",
+    "es": "Cantidad",
+    "ur": "تعداد",
+    "ru": "Количество",
+    "bn": "সংখ্যা"
   },
   "app_color": {
     "de": "App-Farbe",
     "en": "App Color",
-    "ar": "لون التطبيق"
+    "ar": "لون التطبيق",
+    "tr": "Uygulama rengi",
+    "id": "Warna aplikasi",
+    "ms": "Warna aplikasi",
+    "fr": "Couleur de l'app",
+    "es": "Color de la app",
+    "ur": "ایپ کا رنگ",
+    "ru": "Цвет приложения",
+    "bn": "অ্যাপের রং"
   },
   "appearance": {
     "de": "Aussehen",
     "en": "Appearance",
-    "ar": "المظهر"
+    "ar": "المظهر",
+    "tr": "Görünüm",
+    "id": "Tampilan",
+    "ms": "Paparan",
+    "fr": "Apparence",
+    "es": "Apariencia",
+    "ur": "ظاہری شکل",
+    "ru": "Оформление",
+    "bn": "থিম"
   },
   "appearance_sec": {
     "de": "Darstellung",
     "en": "Appearance",
-    "ar": "المظهر"
+    "ar": "المظهر",
+    "tr": "Görünüm",
+    "id": "Tampilan",
+    "ms": "Paparan",
+    "fr": "Affichage",
+    "es": "Visualización",
+    "ur": "ڈسپلے",
+    "ru": "Отображение",
+    "bn": "প্রদর্শন"
   },
   "arabic_text_optional": {
     "de": "Arabischer Text (optional)",
@@ -465,7 +505,15 @@
   "basmala": {
     "de": "بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ",
     "en": "بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ",
-    "ar": "بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ"
+    "ar": "بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ",
+    "tr": "بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ",
+    "id": "بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ",
+    "ms": "بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ",
+    "fr": "بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ",
+    "es": "بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ",
+    "ur": "بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ",
+    "ru": "بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ",
+    "bn": "بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ"
   },
   "calculation_method": {
     "de": "Berechnungsmethode",
@@ -540,7 +588,15 @@
   "choose_version": {
     "de": "Wähle deine bevorzugte Version",
     "en": "Choose your preferred version",
-    "ar": "اختر نسختك المفضلة"
+    "ar": "اختر نسختك المفضلة",
+    "tr": "Tercih ettiğiniz versiyonu seçin",
+    "id": "Pilih versi yang Anda sukai",
+    "ms": "Pilih versi pilihan anda",
+    "fr": "Choisissez votre version préférée",
+    "es": "Elige tu versión preferida",
+    "ur": "اپنا پسندیدہ ورژن منتخب کریں",
+    "ru": "Выберите предпочитаемый вариант",
+    "bn": "আপনার পছন্দের সংস্করণ বেছে নিন"
   },
   "close": {
     "de": "Schließen",
@@ -558,32 +614,80 @@
   "color_amber": {
     "de": "Gold",
     "en": "Amber",
-    "ar": "ذهبي"
+    "ar": "ذهبي",
+    "tr": "Kehribar",
+    "id": "Amber",
+    "ms": "Ambar",
+    "fr": "Ambre",
+    "es": "Ámbar",
+    "ur": "کہربائی",
+    "ru": "Янтарный",
+    "bn": "অ্যাম্বার"
   },
   "color_blue": {
     "de": "Blau",
     "en": "Blue",
-    "ar": "أزرق"
+    "ar": "أزرق",
+    "tr": "Mavi",
+    "id": "Biru",
+    "ms": "Biru",
+    "fr": "Bleu",
+    "es": "Azul",
+    "ur": "نیلا",
+    "ru": "Синий",
+    "bn": "নীল"
   },
   "color_crimson": {
     "de": "Rot",
     "en": "Crimson",
-    "ar": "أحمر"
+    "ar": "أحمر",
+    "tr": "Kırmızı",
+    "id": "Merah tua",
+    "ms": "Merah tua",
+    "fr": "Cramoisi",
+    "es": "Carmesí",
+    "ur": "قرمزی",
+    "ru": "Малиновый",
+    "bn": "গাঢ় লাল"
   },
   "color_green": {
     "de": "Grün",
     "en": "Green",
-    "ar": "أخضر"
+    "ar": "أخضر",
+    "tr": "Yeşil",
+    "id": "Hijau",
+    "ms": "Hijau",
+    "fr": "Vert",
+    "es": "Verde",
+    "ur": "سبز",
+    "ru": "Зеленый",
+    "bn": "সবুজ"
   },
   "color_purple": {
     "de": "Violett",
     "en": "Purple",
-    "ar": "بنفسجي"
+    "ar": "بنفسجي",
+    "tr": "Mor",
+    "id": "Ungu",
+    "ms": "Ungu",
+    "fr": "Violet",
+    "es": "Morado",
+    "ur": "جامنی",
+    "ru": "Фиолетовый",
+    "bn": "বেগুনি"
   },
   "completed_today_ar": {
     "de": "Heute erledigt ✓",
     "en": "Completed today ✓",
-    "ar": "تم اليوم ✓"
+    "ar": "تم اليوم ✓",
+    "tr": "Bugün tamamlandı ✓",
+    "id": "Selesai hari ini ✓",
+    "ms": "Selesai hari ini ✓",
+    "fr": "Terminé aujourd'hui ✓",
+    "es": "Completado hoy ✓",
+    "ur": "آج مکمل ✓",
+    "ru": "Выполнено сегодня ✓",
+    "bn": "আজ সম্পন্ন ✓"
   },
   "correct": {
     "de": "Korrigieren",
@@ -627,7 +731,15 @@
   "daily_goal_pages": {
     "de": "Tagesziel: %d Seiten",
     "en": "Daily goal: %d pages",
-    "ar": "الهدف اليومي: %d صفحات"
+    "ar": "الهدف اليومي: %d صفحات",
+    "tr": "Günlük hedef: %d sayfa",
+    "id": "Target harian: %d halaman",
+    "ms": "Sasaran harian: %d halaman",
+    "fr": "Objectif quotidien : %d pages",
+    "es": "Meta diaria: %d páginas",
+    "ur": "روزانہ کا ہدف: %d صفحات",
+    "ru": "Цель на день — страниц: %d",
+    "bn": "দৈনিক লক্ষ্য: %d পৃষ্ঠা"
   },
   "daily_goal_title": {
     "de": "Tagesziel",
@@ -645,7 +757,15 @@
   "daily_goal_verses": {
     "de": "Tagesziel: %d Verse",
     "en": "Daily goal: %d verses",
-    "ar": "الهدف اليومي: %d آيات"
+    "ar": "الهدف اليومي: %d آيات",
+    "tr": "Günlük hedef: %d ayet",
+    "id": "Target harian: %d ayat",
+    "ms": "Sasaran harian: %d ayat",
+    "fr": "Objectif quotidien : %d versets",
+    "es": "Meta diaria: %d versículos",
+    "ur": "روزانہ کا ہدف: %d آیات",
+    "ru": "Цель на день — аятов: %d",
+    "bn": "দৈনিক লক্ষ্য: %d আয়াত"
   },
   "dark_mode": {
     "de": "Dunkelmodus",
@@ -819,42 +939,106 @@
   "font_geeza": {
     "de": "Klassisch (Geeza Pro)",
     "en": "Classic (Geeza Pro)",
-    "ar": "جيزا برو (كلاسيكي)"
+    "ar": "جيزا برو (كلاسيكي)",
+    "tr": "Klasik (Geeza Pro)",
+    "id": "Klasik (Geeza Pro)",
+    "ms": "Klasik (Geeza Pro)",
+    "fr": "Classique (Geeza Pro)",
+    "es": "Clásica (Geeza Pro)",
+    "ur": "کلاسک (Geeza Pro)",
+    "ru": "Классический (Geeza Pro)",
+    "bn": "ক্লাসিক (Geeza Pro)"
   },
   "font_kfgqpchafs": {
     "de": "KFGQPC Hafs Script",
     "en": "KFGQPC Hafs Script",
-    "ar": "رسم مصحف المدينة"
+    "ar": "رسم مصحف المدينة",
+    "tr": "KFGQPC Hafs Script",
+    "id": "KFGQPC Hafs Script",
+    "ms": "KFGQPC Hafs Script",
+    "fr": "KFGQPC Hafs Script",
+    "es": "KFGQPC Hafs Script",
+    "ur": "KFGQPC Hafs Script",
+    "ru": "KFGQPC Hafs Script",
+    "bn": "KFGQPC Hafs Script"
   },
   "font_me_quran": {
     "de": "Koran-Schrift (Volt)",
     "en": "Koran Font (Volt)",
-    "ar": "خط مصحف التجويد"
+    "ar": "خط مصحف التجويد",
+    "tr": "Kuran yazı tipi (Volt)",
+    "id": "Font Al-Qur'an (Volt)",
+    "ms": "Fon Al-Quran (Volt)",
+    "fr": "Police du Coran (Volt)",
+    "es": "Fuente del Corán (Volt)",
+    "ur": "قرآنی فونٹ (Volt)",
+    "ru": "Шрифт Корана (Volt)",
+    "bn": "কুরআন ফন্ট (Volt)"
   },
   "font_size": {
     "de": "Schriftgröße",
     "en": "Font Size",
-    "ar": "حجم الخط"
+    "ar": "حجم الخط",
+    "tr": "Yazı boyutu",
+    "id": "Ukuran font",
+    "ms": "Saiz fon",
+    "fr": "Taille de police",
+    "es": "Tamaño de fuente",
+    "ur": "فونٹ کا سائز",
+    "ru": "Размер шрифта",
+    "bn": "ফন্টের আকার"
   },
   "font_system": {
     "de": "System (Modern)",
     "en": "System (Modern)",
-    "ar": "خط النظام (حديث)"
+    "ar": "خط النظام (حديث)",
+    "tr": "Sistem (Modern)",
+    "id": "Sistem (Modern)",
+    "ms": "Sistem (Moden)",
+    "fr": "Système (moderne)",
+    "es": "Sistema (moderna)",
+    "ur": "سسٹم (جدید)",
+    "ru": "Системный (современный)",
+    "bn": "সিস্টেম (আধুনিক)"
   },
   "font_type": {
     "de": "Schriftart",
     "en": "Font Type",
-    "ar": "نوع الخط"
+    "ar": "نوع الخط",
+    "tr": "Yazı tipi",
+    "id": "Jenis font",
+    "ms": "Jenis fon",
+    "fr": "Police",
+    "es": "Tipo de fuente",
+    "ur": "فونٹ کی قسم",
+    "ru": "Шрифт",
+    "bn": "ফন্টের ধরন"
   },
   "font_uthmanic": {
     "de": "Uthmanisch",
     "en": "Uthmanic",
-    "ar": "رسم عثماني"
+    "ar": "رسم عثماني",
+    "tr": "Resm-i Osmânî",
+    "id": "Utsmani",
+    "ms": "Uthmani",
+    "fr": "Othmani",
+    "es": "Uthmani",
+    "ur": "عثمانی",
+    "ru": "Усмани",
+    "bn": "উসমানী"
   },
   "global_tempo": {
     "de": "Globales Tempo",
     "en": "Global Tempo",
-    "ar": "السرعة العامة"
+    "ar": "السرعة العامة",
+    "tr": "Genel tempo",
+    "id": "Tempo global",
+    "ms": "Tempo global",
+    "fr": "Tempo global",
+    "es": "Ritmo global",
+    "ur": "مجموعی رفتار",
+    "ru": "Общий темп",
+    "bn": "সার্বিক গতি"
   },
   "istighfar_extended_title": {
     "de": "Ich bitte Allah um Vergebung, außer Dem es keinen Gott gibt, den Lebendigen, den Beständigen, und ich bereue vor Ihm.",
@@ -1015,7 +1199,15 @@
   "last_read": {
     "de": "Letzte Lesung",
     "en": "Last read",
-    "ar": "آخر قراءة"
+    "ar": "آخر قراءة",
+    "tr": "Son okunan",
+    "id": "Terakhir dibaca",
+    "ms": "Bacaan terakhir",
+    "fr": "Dernière lecture",
+    "es": "Última lectura",
+    "ur": "آخری بار پڑھا",
+    "ru": "Последнее чтение",
+    "bn": "সর্বশেষ পাঠ"
   },
   "mandatory": {
     "de": "Obligatorisch",
@@ -1033,12 +1225,28 @@
   "manual_add": {
     "de": "Manuell hinzufügen",
     "en": "Add manually",
-    "ar": "إضافة يدوية"
+    "ar": "إضافة يدوية",
+    "tr": "Elle ekle",
+    "id": "Tambah manual",
+    "ms": "Tambah secara manual",
+    "fr": "Ajouter manuellement",
+    "es": "Añadir manualmente",
+    "ur": "دستی طور پر شامل کریں",
+    "ru": "Добавить вручную",
+    "bn": "ম্যানুয়ালি যোগ করুন"
   },
   "manual_add_msg": {
     "de": "Wie viele Dhikr möchtest du eintragen?",
     "en": "How many Dhikr do you want to add?",
-    "ar": "كم ذكراً تريد إضافته؟"
+    "ar": "كم ذكراً تريد إضافته؟",
+    "tr": "Kaç zikir eklemek istiyorsunuz?",
+    "id": "Berapa banyak zikir yang ingin Anda tambahkan?",
+    "ms": "Berapa banyak zikir yang ingin anda tambah?",
+    "fr": "Combien de dhikr voulez-vous ajouter ?",
+    "es": "¿Cuántos dhikr quieres añadir?",
+    "ur": "آپ کتنے ذکر شامل کرنا چاہتے ہیں؟",
+    "ru": "Сколько зикров вы хотите добавить?",
+    "bn": "আপনি কতবার জিকির যোগ করতে চান?"
   },
   "mark_as_read": {
     "de": "Als gelesen markieren",
@@ -1225,17 +1433,41 @@
   "onboarding_goals_desc": {
     "de": "Setze deine persönlichen Ziele. Du kannst diese später in den Einstellungen ändern.",
     "en": "Set your personal goals. You can change these later in the settings.",
-    "ar": "حدد أهدافك الشخصية. يمكنك تغييرها لاحقًا في الإعدادات."
+    "ar": "حدد أهدافك الشخصية. يمكنك تغييرها لاحقًا في الإعدادات.",
+    "tr": "Kişisel hedeflerinizi belirleyin. Bunları daha sonra ayarlardan değiştirebilirsiniz.",
+    "id": "Atur target pribadi Anda. Anda dapat mengubahnya nanti di pengaturan.",
+    "ms": "Tetapkan sasaran peribadi anda. Anda boleh mengubahnya kemudian di tetapan.",
+    "fr": "Définissez vos objectifs personnels. Vous pourrez les modifier plus tard dans les paramètres.",
+    "es": "Establece tus metas personales. Puedes cambiarlas más tarde en los ajustes.",
+    "ur": "اپنے ذاتی اہداف مقرر کریں۔ آپ انہیں بعد میں ترتیبات میں تبدیل کر سکتے ہیں۔",
+    "ru": "Задайте личные цели. Позже их можно изменить в настройках.",
+    "bn": "আপনার ব্যক্তিগত লক্ষ্য নির্ধারণ করুন। পরে সেটিংসে এগুলো পরিবর্তন করতে পারবেন।"
   },
   "onboarding_goals_title": {
     "de": "Deine Tagesziele",
     "en": "Your Daily Goals",
-    "ar": "أهدافك اليومية"
+    "ar": "أهدافك اليومية",
+    "tr": "Günlük Hedefleriniz",
+    "id": "Target Harian Anda",
+    "ms": "Sasaran Harian Anda",
+    "fr": "Vos objectifs quotidiens",
+    "es": "Tus metas diarias",
+    "ur": "آپ کے روزانہ کے اہداف",
+    "ru": "Ваши цели на день",
+    "bn": "আপনার দৈনিক লক্ষ্য"
   },
   "onboarding_location_granted": {
     "de": "Standort freigegeben ✓",
     "en": "Location allowed ✓",
-    "ar": "تم السماح بالموقع ✓"
+    "ar": "تم السماح بالموقع ✓",
+    "tr": "Konum izni verildi ✓",
+    "id": "Lokasi diizinkan ✓",
+    "ms": "Lokasi dibenarkan ✓",
+    "fr": "Localisation autorisée ✓",
+    "es": "Ubicación permitida ✓",
+    "ur": "مقام کی اجازت دی گئی ✓",
+    "ru": "Доступ к геопозиции разрешен ✓",
+    "bn": "অবস্থানের অনুমতি দেওয়া হয়েছে ✓"
   },
   "onboarding_next": {
     "de": "Weiter",
@@ -1649,7 +1881,15 @@
   "onboarding_quran_goal": {
     "de": "Koran (Seiten)",
     "en": "Quran (pages)",
-    "ar": "القرآن (صفحات)"
+    "ar": "القرآن (صفحات)",
+    "tr": "Kuran (sayfa)",
+    "id": "Al-Qur'an (halaman)",
+    "ms": "Al-Quran (halaman)",
+    "fr": "Coran (pages)",
+    "es": "Corán (páginas)",
+    "ur": "قرآن (صفحات)",
+    "ru": "Коран (страницы)",
+    "bn": "কুরআন (পৃষ্ঠা)"
   },
   "onboarding_quran_goal_desc": {
     "de": "Setze dein tägliches Seitenziel. Du kannst es jederzeit in den Einstellungen anpassen.",
@@ -1720,17 +1960,41 @@
   "onboarding_ready_btn": {
     "de": "App starten",
     "en": "Start App",
-    "ar": "ابدأ التطبيق"
+    "ar": "ابدأ التطبيق",
+    "tr": "Uygulamayı başlat",
+    "id": "Mulai aplikasi",
+    "ms": "Mulakan aplikasi",
+    "fr": "Démarrer l'app",
+    "es": "Iniciar la app",
+    "ur": "ایپ شروع کریں",
+    "ru": "Начать",
+    "bn": "অ্যাপ শুরু করুন"
   },
   "onboarding_ready_desc": {
     "de": "Möge Allah deine Taten segnen. Du kannst jetzt starten.",
     "en": "May Allah bless your deeds. You can start now.",
-    "ar": "تقبل الله طاعاتكم. يمكنك البدء الآن."
+    "ar": "تقبل الله طاعاتكم. يمكنك البدء الآن.",
+    "tr": "Allah amellerinizi bereketli kılsın. Şimdi başlayabilirsiniz.",
+    "id": "Semoga Allah memberkahi amal Anda. Anda bisa mulai sekarang.",
+    "ms": "Semoga Allah memberkati amalan anda. Anda boleh mula sekarang.",
+    "fr": "Qu'Allah bénisse vos actions. Vous pouvez commencer maintenant.",
+    "es": "Que Allah bendiga tus obras. Ya puedes empezar.",
+    "ur": "اللہ آپ کے اعمال میں برکت دے۔ اب آپ شروع کر سکتے ہیں۔",
+    "ru": "Да благословит Аллах ваши деяния. Можно начинать.",
+    "bn": "আল্লাহ আপনার আমলে বরকত দিন। এখন আপনি শুরু করতে পারেন।"
   },
   "onboarding_ready_title": {
     "de": "Bismillah",
     "en": "Bismillah",
-    "ar": "بسم الله"
+    "ar": "بسم الله",
+    "tr": "Bismillah",
+    "id": "Bismillah",
+    "ms": "Bismillah",
+    "fr": "Bismillah",
+    "es": "Bismillah",
+    "ur": "بسم اللہ",
+    "ru": "Бисмиллях",
+    "bn": "বিসমিল্লাহ"
   },
   "onboarding_skip": {
     "de": "Überspringen",
@@ -1748,22 +2012,54 @@
   "onboarding_sunnah_btn": {
     "de": "Standort erlauben",
     "en": "Allow Location",
-    "ar": "السماح بالموقع"
+    "ar": "السماح بالموقع",
+    "tr": "Konuma izin ver",
+    "id": "Izinkan lokasi",
+    "ms": "Benarkan lokasi",
+    "fr": "Autoriser la localisation",
+    "es": "Permitir ubicación",
+    "ur": "مقام کی اجازت دیں",
+    "ru": "Разрешить геопозицию",
+    "bn": "অবস্থানের অনুমতি দিন"
   },
   "onboarding_sunnah_desc": {
     "de": "Dein Tag setzt sich nicht um Mitternacht zurück, sondern traditionell zum Sonnenuntergang (Maghrib). Dafür benötigen wir deinen groben Standort.",
     "en": "Your day does not reset at midnight, but traditionally at sunset (Maghrib). We need your approximate location for this.",
-    "ar": "يومك لا يتجدد عند منتصف الليل، بل تقليدياً عند غروب الشمس (المغرب). نحتاج إلى موقعك التقريبي لذلك."
+    "ar": "يومك لا يتجدد عند منتصف الليل، بل تقليدياً عند غروب الشمس (المغرب). نحتاج إلى موقعك التقريبي لذلك.",
+    "tr": "Gününüz gece yarısı değil, geleneksel olarak gün batımında (Akşam vakti) sıfırlanır. Bunun için yaklaşık konumunuza ihtiyacımız var.",
+    "id": "Hari Anda tidak direset pada tengah malam, tetapi secara tradisional saat matahari terbenam (Maghrib). Untuk itu kami memerlukan perkiraan lokasi Anda.",
+    "ms": "Hari anda tidak ditetapkan semula pada tengah malam, tetapi secara tradisi ketika matahari terbenam (Maghrib). Untuk itu kami memerlukan lokasi anggaran anda.",
+    "fr": "Votre journée ne se réinitialise pas à minuit, mais traditionnellement au coucher du soleil (Maghrib). Pour cela, nous avons besoin de votre position approximative.",
+    "es": "Tu día no se reinicia a medianoche, sino tradicionalmente al atardecer (Maghrib). Para ello necesitamos tu ubicación aproximada.",
+    "ur": "آپ کا دن آدھی رات کو نہیں بلکہ روایتی طور پر غروبِ آفتاب (مغرب) پر نئے سرے سے شروع ہوتا ہے۔ اس کے لیے ہمیں آپ کے تخمینی مقام کی ضرورت ہے۔",
+    "ru": "Ваш день обновляется не в полночь, а, по традиции, на закате (Магриб). Для этого нам нужно ваше примерное местоположение.",
+    "bn": "আপনার দিন মধ্যরাতে নয়, ঐতিহ্যগতভাবে সূর্যাস্তে (মাগরিব) নতুন করে শুরু হয়। এর জন্য আমাদের আপনার আনুমানিক অবস্থান প্রয়োজন।"
   },
   "onboarding_sunnah_title": {
     "de": "Im Rhythmus der Sunnah",
     "en": "Rhythm of the Sunnah",
-    "ar": "على إيقاع السنة"
+    "ar": "على إيقاع السنة",
+    "tr": "Sünnetin Ritmi",
+    "id": "Irama Sunnah",
+    "ms": "Irama Sunnah",
+    "fr": "Rythme de la Sunna",
+    "es": "Ritmo de la Sunnah",
+    "ur": "سنت کی تال",
+    "ru": "Ритм Сунны",
+    "bn": "সুন্নাহর তাল"
   },
   "onboarding_tasbih_goal": {
     "de": "Tasbih/Dhikr (Gesamtzahl)",
     "en": "Tasbih/Dhikr (total count)",
-    "ar": "التسبيح/الذكر (العدد الإجمالي)"
+    "ar": "التسبيح/الذكر (العدد الإجمالي)",
+    "tr": "Tesbih/Zikir (toplam sayı)",
+    "id": "Tasbih/Zikir (jumlah total)",
+    "ms": "Tasbih/Zikir (jumlah keseluruhan)",
+    "fr": "Tasbih/Dhikr (nombre total)",
+    "es": "Tasbih/Dhikr (cantidad total)",
+    "ur": "تسبیح/ذکر (کل تعداد)",
+    "ru": "Тасбих/зикр (общее количество)",
+    "bn": "তাসবীহ/জিকির (মোট সংখ্যা)"
   },
   "onboarding_tasbih_goal_desc": {
     "de": "Setze Tagesziele für deine Zikr-Praxis.",
@@ -1812,12 +2108,28 @@
   "onboarding_welcome_desc": {
     "de": "ImanTrack ist dein minimalistischer Begleiter. Verfolge deine täglichen Adhkar, Tasbih und Koran-Leseziele ganz einfach und ohne Ablenkung.",
     "en": "ImanTrack is your minimalist companion. Track your daily Adhkar, Tasbih, and Quran reading goals simply and without distraction.",
-    "ar": "تطبيق ImanTrack هو رفيقك البسيط. تابع أهدافك اليومية من الأذكار والتسبيح وقراءة القرآن بسهولة وبدون تشتيت."
+    "ar": "تطبيق ImanTrack هو رفيقك البسيط. تابع أهدافك اليومية من الأذكار والتسبيح وقراءة القرآن بسهولة وبدون تشتيت.",
+    "tr": "ImanTrack sade yol arkadaşınızdır. Günlük zikir, tesbih ve Kuran okuma hedeflerinizi kolayca ve dikkatiniz dağılmadan takip edin.",
+    "id": "ImanTrack adalah pendamping minimalis Anda. Lacak target Adzkar, Tasbih, dan bacaan Al-Qur'an harian Anda dengan mudah dan tanpa gangguan.",
+    "ms": "ImanTrack ialah teman minimalis anda. Jejak sasaran Zikir, Tasbih dan bacaan Al-Quran harian anda dengan mudah dan tanpa gangguan.",
+    "fr": "ImanTrack est votre compagnon minimaliste. Suivez vos objectifs quotidiens d'Adhkar, de Tasbih et de lecture du Coran, simplement et sans distraction.",
+    "es": "ImanTrack es tu compañero minimalista. Sigue tus metas diarias de Adhkar, Tasbih y lectura del Corán de forma sencilla y sin distracciones.",
+    "ur": "ImanTrack آپ کا سادہ ساتھی ہے۔ اپنے روزانہ کے اذکار، تسبیح اور تلاوتِ قرآن کے اہداف آسانی سے اور بغیر کسی خلل کے ٹریک کریں۔",
+    "ru": "ImanTrack — ваш минималистичный помощник. Отслеживайте ежедневные цели по азкарам, тасбиху и чтению Корана просто и без отвлечений.",
+    "bn": "ImanTrack আপনার সাদামাটা সঙ্গী। আপনার প্রতিদিনের আজকার, তাসবীহ ও কুরআন পাঠের লক্ষ্য সহজে ও মনোযোগ না হারিয়ে ট্র্যাক করুন।"
   },
   "onboarding_welcome_title": {
     "de": "As-salamu alaykum wa rahmatullahi wa barakatuh",
     "en": "As-salamu alaykum wa rahmatullahi wa barakatuh",
-    "ar": "السلام عليكم ورحمة الله وبركاته"
+    "ar": "السلام عليكم ورحمة الله وبركاته",
+    "tr": "Esselâmü aleyküm ve rahmetullahi ve berekâtüh",
+    "id": "Assalamu'alaikum warahmatullahi wabarakatuh",
+    "ms": "Assalamualaikum warahmatullahi wabarakatuh",
+    "fr": "As-salamu alaykum wa rahmatullahi wa barakatuh",
+    "es": "As-salamu alaykum wa rahmatullahi wa barakatuh",
+    "ur": "السلام علیکم ورحمۃ اللہ وبرکاتہ",
+    "ru": "Ассаляму алейкум ва рахматуллахи ва баракятух",
+    "bn": "আসসালামু আলাইকুম ওয়া রাহমাতুল্লাহি ওয়া বারাকাতুহ"
   },
   "open_settings": {
     "de": "Einstellungen öffnen",
@@ -2140,7 +2452,7 @@
     "id": "Waktu shalat digunakan untuk waktu zikir pagi, petang, dan tidur, awal hari Islam mulai Maghrib (statistik harian), dan pengingat.",
     "ms": "Waktu solat digunakan untuk waktu zikir pagi, petang dan tidur, permulaan hari Islam dari Maghrib (statistik harian), dan peringatan.",
     "fr": "Les heures de prière sont utilisées pour les adhkar du matin, du soir et du coucher, le début de la journée islamique au Maghrib (statistiques quotidiennes) et les rappels.",
-    "es": "Los horarios de oración se utilizan para los adhkar de la mañana, tarde y noche, el inicio del día islámico desde el Magrib (estadísticas diarias) y los recordatorios.",
+    "es": "Los horarios de oración se utilizan para los adhkar de la mañana, tarde y noche, el inicio del día islámico desde el Maghrib (estadísticas diarias) y los recordatorios.",
     "ur": "نماز کے اوقات صبح، شام اور سونے کے اذکار، مغرب سے شروع ہونے والے اسلامی دن کے آغاز (روزانہ کے اعدادوشمار) اور یاد دہانیوں کے لیے استعمال ہوتے ہیں۔",
     "ru": "Время молитв используется для утренних, вечерних и перед сном азкаров, исламского начала дня с Магриба (ежедневная статистика) и напоминаний.",
     "bn": "নামাজের সময়সূচি সকাল, সন্ধ্যা ও ঘুমের আজকারের সময়, মাগরিব থেকে ইসলামিক দিনের শুরু (দৈনিক পরিসংখ্যান) এবং অনুস্মারকের জন্য ব্যবহৃত হয়।"
@@ -2200,12 +2512,28 @@
   "quran_pages_read": {
     "de": "Heute gelesen: %d Seiten",
     "en": "Read today: %d pages",
-    "ar": "تمت قراءة %d صفحات اليوم"
+    "ar": "تمت قراءة %d صفحات اليوم",
+    "tr": "Bugün okunan: %d sayfa",
+    "id": "Dibaca hari ini: %d halaman",
+    "ms": "Dibaca hari ini: %d halaman",
+    "fr": "Lu aujourd'hui : %d pages",
+    "es": "Leído hoy: %d páginas",
+    "ur": "آج پڑھے گئے صفحات: %d",
+    "ru": "Прочитано сегодня — страниц: %d",
+    "bn": "আজ পড়া হয়েছে: %d পৃষ্ঠা"
   },
   "quran_pages_read_goal": {
     "de": "%d von %d Seiten gelesen",
     "en": "Read %d of %d pages",
-    "ar": "تمت قراءة %d من %d صفحات"
+    "ar": "تمت قراءة %d من %d صفحات",
+    "tr": "%d/%d sayfa okundu",
+    "id": "%d dari %d halaman dibaca",
+    "ms": "%d daripada %d halaman dibaca",
+    "fr": "%d pages lues sur %d",
+    "es": "%d de %d páginas leídas",
+    "ur": "پڑھے گئے صفحات: %d/%d",
+    "ru": "Прочитано страниц: %d из %d",
+    "bn": "%d/%d পৃষ্ঠা পড়া হয়েছে"
   },
   "quran_position_loading": {
     "de": "Position wird geladen...",
@@ -2236,12 +2564,28 @@
   "quran_verses_read": {
     "de": "Heute gelesen: %d Verse",
     "en": "Read today: %d verses",
-    "ar": "تمت قراءة %d آيات اليوم"
+    "ar": "تمت قراءة %d آيات اليوم",
+    "tr": "Bugün okunan: %d ayet",
+    "id": "Dibaca hari ini: %d ayat",
+    "ms": "Dibaca hari ini: %d ayat",
+    "fr": "Lu aujourd'hui : %d versets",
+    "es": "Leído hoy: %d versículos",
+    "ur": "آج پڑھی گئی آیات: %d",
+    "ru": "Прочитано сегодня — аятов: %d",
+    "bn": "আজ পড়া হয়েছে: %d আয়াত"
   },
   "quran_warning": {
     "de": "⚠️ Aktuell: Al-Fatiha + Al-Baqarah geladen. Vollständiger Quran wird in nächstem Update hinzugefügt.",
     "en": "⚠️ Currently: Al-Fatiha + Al-Baqarah loaded. Complete Quran will be added in the next update.",
-    "ar": "⚠️ حالياً: سورة الفاتحة + البقرة محملة. سيتم إضافة القرآن كاملاً في التحديث القادم."
+    "ar": "⚠️ حالياً: سورة الفاتحة + البقرة محملة. سيتم إضافة القرآن كاملاً في التحديث القادم.",
+    "tr": "⚠️ Şu anda: Fatiha + Bakara yüklendi. Kuran'ın tamamı bir sonraki güncellemede eklenecek.",
+    "id": "⚠️ Saat ini: Al-Fatihah + Al-Baqarah dimuat. Al-Qur'an lengkap akan ditambahkan pada pembaruan berikutnya.",
+    "ms": "⚠️ Buat masa ini: Al-Fatihah + Al-Baqarah dimuatkan. Al-Quran lengkap akan ditambah dalam kemas kini seterusnya.",
+    "fr": "⚠️ Actuellement : Al-Fatiha + Al-Baqara chargées. Le Coran complet sera ajouté dans la prochaine mise à jour.",
+    "es": "⚠️ Actualmente: Al-Fatiha + Al-Baqara cargadas. El Corán completo se añadirá en la próxima actualización.",
+    "ur": "⚠️ فی الحال: سورۃ الفاتحہ + سورۃ البقرہ لوڈ ہیں۔ مکمل قرآن اگلی اپڈیٹ میں شامل کیا جائے گا۔",
+    "ru": "⚠️ Сейчас загружены: Аль-Фатиха и Аль-Бакара. Полный Коран будет добавлен в следующем обновлении.",
+    "bn": "⚠️ বর্তমানে: আল-ফাতিহা + আল-বাকারা লোড করা আছে। সম্পূর্ণ কুরআন পরবর্তী আপডেটে যোগ করা হবে।"
   },
   "rate_app": {
     "de": "App bewerten",
@@ -2281,7 +2625,15 @@
   "read_now": {
     "de": "Jetzt lesen",
     "en": "Read now",
-    "ar": "اقرأ الآن"
+    "ar": "اقرأ الآن",
+    "tr": "Şimdi oku",
+    "id": "Baca sekarang",
+    "ms": "Baca sekarang",
+    "fr": "Lire maintenant",
+    "es": "Leer ahora",
+    "ur": "ابھی پڑھیں",
+    "ru": "Читать",
+    "bn": "এখনই পড়ুন"
   },
   "read_surah_mulk": {
     "de": "Sure Al-Mulk lesen",
@@ -2352,7 +2704,15 @@
   "reminder_salawat": {
     "de": "Salawat-Erinnerung",
     "en": "Salawat Reminder",
-    "ar": "تذكير الصلاة على النبي"
+    "ar": "تذكير الصلاة على النبي",
+    "tr": "Salavat hatırlatıcısı",
+    "id": "Pengingat Shalawat",
+    "ms": "Peringatan Selawat",
+    "fr": "Rappel de Salawat",
+    "es": "Recordatorio de Salawat",
+    "ur": "درود شریف کی یاد دہانی",
+    "ru": "Напоминание о салавате",
+    "bn": "সালাওয়াত অনুস্মারক"
   },
   "reminder_sleep_adhkar": {
     "de": "Schlaf-Adhkar-Erinnerung",
@@ -2422,27 +2782,67 @@
   "salawat_reminder_body": {
     "de": "Sendest du heute Salawat auf unseren Propheten Muhammad ﷺ?",
     "en": "Will you send Salawat upon our Prophet Muhammad ﷺ today?",
-    "ar": "هل صليت اليوم على نبينا محمد ﷺ؟"
+    "ar": "هل صليت اليوم على نبينا محمد ﷺ؟",
+    "tr": "Bugün Peygamberimiz Hz. Muhammed'e (ﷺ) salavat getirecek misiniz?",
+    "id": "Apakah Anda akan bershalawat kepada Nabi kita Muhammad ﷺ hari ini?",
+    "ms": "Adakah anda akan berselawat ke atas Nabi kita Muhammad ﷺ hari ini?",
+    "fr": "Enverrez-vous des Salawat sur notre Prophète Muhammad ﷺ aujourd'hui ?",
+    "es": "¿Enviarás hoy Salawat sobre nuestro Profeta Muhammad ﷺ?",
+    "ur": "کیا آپ آج ہمارے نبی محمد ﷺ پر درود بھیجیں گے؟",
+    "ru": "Прочитаете ли вы сегодня салават нашему Пророку Мухаммаду ﷺ?",
+    "bn": "আপনি কি আজ আমাদের নবী মুহাম্মদ ﷺ-এর উপর সালাওয়াত পাঠ করবেন?"
   },
   "salawat_reminder_friday_body": {
     "de": "Heute ist Freitag! Es ist eine besondere Sunnah, vermehrt Salawat auf den Propheten ﷺ zu sprechen.",
     "en": "Today is Friday! It is a special Sunnah to send abundant Salawat upon the Prophet ﷺ.",
-    "ar": "اليوم يوم الجمعة! من السنة المأكورة الإكثار من الصلاة على النبي ﷺ."
+    "ar": "اليوم يوم الجمعة! من السنة المأكورة الإكثار من الصلاة على النبي ﷺ.",
+    "tr": "Bugün Cuma! Peygamber Efendimiz'e (ﷺ) bolca salavat getirmek özel bir sünnettir.",
+    "id": "Hari ini hari Jumat! Memperbanyak shalawat kepada Nabi ﷺ adalah sunnah yang istimewa.",
+    "ms": "Hari ini hari Jumaat! Memperbanyakkan selawat ke atas Nabi ﷺ ialah sunnah yang istimewa.",
+    "fr": "Nous sommes vendredi ! C'est une Sunna particulière d'envoyer abondamment des Salawat sur le Prophète ﷺ.",
+    "es": "¡Hoy es viernes! Es una Sunnah especial enviar abundantes Salawat sobre el Profeta ﷺ.",
+    "ur": "آج جمعہ ہے! نبی ﷺ پر کثرت سے درود بھیجنا ایک خاص سنت ہے۔",
+    "ru": "Сегодня пятница! Особая сунна — как можно больше читать салават Пророку ﷺ.",
+    "bn": "আজ জুমার দিন! নবী ﷺ-এর উপর বেশি বেশি সালাওয়াত পাঠ করা একটি বিশেষ সুন্নাহ।"
   },
   "salawat_reminder_friday_title": {
     "de": "🕌 Segensreicher Freitag – Salawat Sunnah",
     "en": "🕌 Blessed Friday – Salawat Sunnah",
-    "ar": "🕌 الجمعة المباركة – سنة الصلاة على النبي ﷺ"
+    "ar": "🕌 الجمعة المباركة – سنة الصلاة على النبي ﷺ",
+    "tr": "🕌 Hayırlı Cumalar – Salavat Sünneti",
+    "id": "🕌 Jumat Berkah – Sunnah Shalawat",
+    "ms": "🕌 Jumaat Penuh Berkat – Sunnah Selawat",
+    "fr": "🕌 Vendredi béni – Sunna des Salawat",
+    "es": "🕌 Viernes bendito – Sunnah del Salawat",
+    "ur": "🕌 جمعہ مبارک – درود شریف کی سنت",
+    "ru": "🕌 Благословенная пятница — сунна салавата",
+    "bn": "🕌 বরকতময় জুমা – সালাওয়াতের সুন্নাহ"
   },
   "salawat_reminder_section_header": {
     "de": "Salawat-Erinnerung",
     "en": "Salawat Reminder",
-    "ar": "تنبيه الصلاة على النبي"
+    "ar": "تنبيه الصلاة على النبي",
+    "tr": "Salavat hatırlatıcısı",
+    "id": "Pengingat Shalawat",
+    "ms": "Peringatan Selawat",
+    "fr": "Rappel de Salawat",
+    "es": "Recordatorio de Salawat",
+    "ur": "درود شریف کی یاد دہانی",
+    "ru": "Напоминание о салавате",
+    "bn": "সালাওয়াত অনুস্মারক"
   },
   "salawat_reminder_title": {
     "de": "✨ Salawat auf den Propheten",
     "en": "✨ Salawat upon the Prophet",
-    "ar": "✨ الصلاة على النبي ﷺ"
+    "ar": "✨ الصلاة على النبي ﷺ",
+    "tr": "✨ Peygamber'e salavat",
+    "id": "✨ Shalawat kepada Nabi",
+    "ms": "✨ Selawat ke atas Nabi",
+    "fr": "✨ Salawat sur le Prophète",
+    "es": "✨ Salawat sobre el Profeta",
+    "ur": "✨ نبی ﷺ پر درود",
+    "ru": "✨ Салават Пророку",
+    "bn": "✨ নবীর উপর সালাওয়াত"
   },
   "salawat_wa_sallim_title": {
     "de": "O Allah, segne Muhammad und schenke ihm Frieden.",
@@ -2458,7 +2858,7 @@
     "bn": "হে আল্লাহ! মুহাম্মদের ওপর শান্তি ও বরকত বর্ষণ করুন।"
   },
   "save": {
-    "de": "Abrechnen",
+    "de": "Speichern",
     "en": "Save",
     "ar": "حفظ",
     "tr": "Kaydet",
@@ -2473,7 +2873,15 @@
   "sayyidul_dua_text": {
     "de": "Sayyidul Istighfar Dua",
     "en": "Sayyidul Istighfar Dua",
-    "ar": "دعاء سيد الاستغفار"
+    "ar": "دعاء سيد الاستغفار",
+    "tr": "Seyyidü'l-İstiğfar Duası",
+    "id": "Doa Sayyidul Istighfar",
+    "ms": "Doa Sayyidul Istighfar",
+    "fr": "Dua Sayyid al-Istighfar",
+    "es": "Dua Sayyid al-Istighfar",
+    "ur": "سید الاستغفار کی دعا",
+    "ru": "Дуа Саййидуль-Истигфар",
+    "bn": "সাইয়্যিদুল ইস্তিগফার দোয়া"
   },
   "send_test_notification": {
     "de": "🧪 Test-Erinnerung in 5 Sek. senden",
@@ -2491,12 +2899,28 @@
   "session_finish": {
     "de": "Session abschließen",
     "en": "Finish session",
-    "ar": "إنهاء الجلسة"
+    "ar": "إنهاء الجلسة",
+    "tr": "Oturumu bitir",
+    "id": "Selesaikan sesi",
+    "ms": "Tamatkan sesi",
+    "fr": "Terminer la session",
+    "es": "Finalizar sesión",
+    "ur": "سیشن ختم کریں",
+    "ru": "Завершить сессию",
+    "bn": "সেশন শেষ করুন"
   },
   "session_finish_msg": {
     "de": "Die Auto-Counter Session hat +%d gezählt. Bitte korrigieren falls nötig.",
     "en": "The auto-counter session counted +%d. Please correct if necessary.",
-    "ar": "عدّاد الجلسة التلقائي أحصى +%d. يرجى التصحيح إذا لزم الأمر."
+    "ar": "عدّاد الجلسة التلقائي أحصى +%d. يرجى التصحيح إذا لزم الأمر.",
+    "tr": "Otomatik sayaç oturumu +%d saydı. Gerekirse lütfen düzeltin.",
+    "id": "Sesi penghitung otomatis menghitung +%d. Harap koreksi jika perlu.",
+    "ms": "Sesi pengira automatik mengira +%d. Sila betulkan jika perlu.",
+    "fr": "La session du compteur automatique a compté +%d. Corrigez si nécessaire.",
+    "es": "La sesión del contador automático contó +%d. Corrige si es necesario.",
+    "ur": "خودکار کاؤنٹر سیشن نے +%d شمار کیے۔ ضرورت ہو تو درست کریں۔",
+    "ru": "Автосчетчик насчитал +%d. При необходимости исправьте.",
+    "bn": "স্বয়ংক্রিয় কাউন্টার সেশনে +%d গণনা হয়েছে। প্রয়োজনে সংশোধন করুন।"
   },
   "settings": {
     "de": "Einstellungen",
@@ -2605,22 +3029,54 @@
   "stats_avg": {
     "de": "Ø %.1f Verse/Tag",
     "en": "Avg %.1f verses/day",
-    "ar": "معدل %.1f آيات/يوم"
+    "ar": "معدل %.1f آيات/يوم",
+    "tr": "Ort. %.1f ayet/gün",
+    "id": "Rata-rata %.1f ayat/hari",
+    "ms": "Purata %.1f ayat/hari",
+    "fr": "Moy. %.1f versets/jour",
+    "es": "Prom. %.1f versículos/día",
+    "ur": "اوسط %.1f آیات/دن",
+    "ru": "В среднем %.1f аята в день",
+    "bn": "গড়ে %.1f আয়াত/দিন"
   },
   "stats_avg_dhikr": {
     "de": "Ø %d/Tag",
     "en": "Avg %d/day",
-    "ar": "معدل %d/يوم"
+    "ar": "معدل %d/يوم",
+    "tr": "Ort. %d/gün",
+    "id": "Rata-rata %d/hari",
+    "ms": "Purata %d/hari",
+    "fr": "Moy. %d/jour",
+    "es": "Prom. %d/día",
+    "ur": "اوسط %d/دن",
+    "ru": "В среднем %d в день",
+    "bn": "গড়ে %d/দিন"
   },
   "stats_avg_pages": {
     "de": "Ø %.1f Seiten/Tag",
     "en": "Avg %.1f pages/day",
-    "ar": "معدل %.1f صفحات/يوم"
+    "ar": "معدل %.1f صفحات/يوم",
+    "tr": "Ort. %.1f sayfa/gün",
+    "id": "Rata-rata %.1f halaman/hari",
+    "ms": "Purata %.1f halaman/hari",
+    "fr": "Moy. %.1f pages/jour",
+    "es": "Prom. %.1f páginas/día",
+    "ur": "اوسط %.1f صفحات/دن",
+    "ru": "В среднем %.1f страницы в день",
+    "bn": "গড়ে %.1f পৃষ্ঠা/দিন"
   },
   "stats_comparison": {
     "de": "3-Monats Vergleich",
     "en": "3-Month Comparison",
-    "ar": "مقارنة ٣ أشهر"
+    "ar": "مقارنة ٣ أشهر",
+    "tr": "3 aylık karşılaştırma",
+    "id": "Perbandingan 3 bulan",
+    "ms": "Perbandingan 3 bulan",
+    "fr": "Comparaison sur 3 mois",
+    "es": "Comparación de 3 meses",
+    "ur": "3 ماہ کا موازنہ",
+    "ru": "Сравнение за 3 месяца",
+    "bn": "৩ মাসের তুলনা"
   },
   "stats_days_goal_reached": {
     "de": "An %d Tagen Ziele erreicht",
@@ -2756,17 +3212,41 @@
   "stats_this_month": {
     "de": "Gesamt diesen Monat: %d Verse",
     "en": "Total this month: %d verses",
-    "ar": "المجموع هذا الشهر: %d آيات"
+    "ar": "المجموع هذا الشهر: %d آيات",
+    "tr": "Bu ay toplam: %d ayet",
+    "id": "Total bulan ini: %d ayat",
+    "ms": "Jumlah bulan ini: %d ayat",
+    "fr": "Total ce mois-ci : %d versets",
+    "es": "Total este mes: %d versículos",
+    "ur": "اس مہینے کل آیات: %d",
+    "ru": "Всего за месяц — аятов: %d",
+    "bn": "এই মাসে মোট: %d আয়াত"
   },
   "stats_this_month_pages": {
     "de": "Diesen Monat: %d von %d Seiten",
     "en": "This month: %d of %d pages",
-    "ar": "هذا الشهر: %d من %d صفحات"
+    "ar": "هذا الشهر: %d من %d صفحات",
+    "tr": "Bu ay: %d/%d sayfa",
+    "id": "Bulan ini: %d dari %d halaman",
+    "ms": "Bulan ini: %d daripada %d halaman",
+    "fr": "Ce mois-ci : %d pages sur %d",
+    "es": "Este mes: %d de %d páginas",
+    "ur": "اس مہینے صفحات: %d/%d",
+    "ru": "В этом месяце — страниц: %d из %d",
+    "bn": "এই মাসে: %d/%d পৃষ্ঠা"
   },
   "stats_total": {
     "de": "Gesamt: %d",
     "en": "Total: %d",
-    "ar": "المجموع: %d"
+    "ar": "المجموع: %d",
+    "tr": "Toplam: %d",
+    "id": "Total: %d",
+    "ms": "Jumlah: %d",
+    "fr": "Total : %d",
+    "es": "Total: %d",
+    "ur": "کل: %d",
+    "ru": "Всего: %d",
+    "bn": "মোট: %d"
   },
   "support_attach_image": {
     "de": "Bild oder Screenshot anhängen",
@@ -3031,7 +3511,15 @@
   "surah_alkahf_desc": {
     "de": "Freitagslesung (Do Sonnenuntergang bis Fr Sonnenuntergang)",
     "en": "Recitation on Fridays (Thu sunset to Fri sunset)",
-    "ar": "قراءة الجمعة (من غروب الخميس إلى غروب الجمعة)"
+    "ar": "قراءة الجمعة (من غروب الخميس إلى غروب الجمعة)",
+    "tr": "Cuma okuması (Perşembe gün batımından Cuma gün batımına kadar)",
+    "id": "Dibaca pada hari Jumat (Kamis saat matahari terbenam hingga Jumat saat matahari terbenam)",
+    "ms": "Bacaan hari Jumaat (Khamis matahari terbenam hingga Jumaat matahari terbenam)",
+    "fr": "Récitation du vendredi (du coucher du soleil jeudi au coucher du soleil vendredi)",
+    "es": "Recitación del viernes (del atardecer del jueves al atardecer del viernes)",
+    "ur": "جمعہ کی تلاوت (جمعرات کے غروبِ آفتاب سے جمعہ کے غروبِ آفتاب تک)",
+    "ru": "Чтение в пятницу (с заката в четверг до заката в пятницу)",
+    "bn": "জুমার দিনের তিলাওয়াত (বৃহস্পতিবার সূর্যাস্ত থেকে শুক্রবার সূর্যাস্ত পর্যন্ত)"
   },
   "surah_almulk": {
     "de": "Sure Al-Mulk",
@@ -3790,12 +4278,28 @@
   "tempo": {
     "de": "Tempo: %d/Min",
     "en": "Tempo: %d/min",
-    "ar": "السرعة: %d/دقيقة"
+    "ar": "السرعة: %d/دقيقة",
+    "tr": "Tempo: %d/dk",
+    "id": "Tempo: %d/mnt",
+    "ms": "Tempo: %d/min",
+    "fr": "Tempo : %d/min",
+    "es": "Ritmo: %d/min",
+    "ur": "رفتار: %d/منٹ",
+    "ru": "Темп: %d/мин",
+    "bn": "গতি: %d/মিনিট"
   },
   "tempo_desc": {
     "de": "Ziel-Tempo (Dhikr/Min)",
     "en": "Target Tempo (Dhikr/min)",
-    "ar": "السرعة المستهدفة (ذكر/دقيقة)"
+    "ar": "السرعة المستهدفة (ذكر/دقيقة)",
+    "tr": "Hedef tempo (zikir/dk)",
+    "id": "Tempo target (zikir/mnt)",
+    "ms": "Tempo sasaran (zikir/min)",
+    "fr": "Tempo cible (dhikr/min)",
+    "es": "Ritmo objetivo (dhikr/min)",
+    "ur": "مطلوبہ رفتار (ذکر/منٹ)",
+    "ru": "Целевой темп (зикров/мин)",
+    "bn": "লক্ষ্য গতি (জিকির/মিনিট)"
   },
   "tempo_fast": {
     "de": "Schnell",
@@ -3822,7 +4326,15 @@
   "tempo_fastest": {
     "de": "Schnell",
     "en": "Fast",
-    "ar": "سريع"
+    "ar": "سريع",
+    "tr": "Hızlı",
+    "id": "Cepat",
+    "ms": "Cepat",
+    "fr": "Rapide",
+    "es": "Rápido",
+    "ur": "تیز",
+    "ru": "Быстро",
+    "bn": "দ্রুত"
   },
   "tempo_normal": {
     "de": "Normal",
@@ -3871,7 +4383,15 @@
   "tempo_slowest": {
     "de": "Langsam",
     "en": "Slow",
-    "ar": "بطيء"
+    "ar": "بطيء",
+    "tr": "Yavaş",
+    "id": "Lambat",
+    "ms": "Perlahan",
+    "fr": "Lent",
+    "es": "Lento",
+    "ur": "آہستہ",
+    "ru": "Медленно",
+    "bn": "ধীর"
   },
   "theme": {
     "de": "Lesethema",
@@ -4015,12 +4535,28 @@
   "translation": {
     "de": "Übersetzung",
     "en": "Translation",
-    "ar": "الترجمة"
+    "ar": "الترجمة",
+    "tr": "Çeviri",
+    "id": "Terjemahan",
+    "ms": "Terjemahan",
+    "fr": "Traduction",
+    "es": "Traducción",
+    "ur": "ترجمہ",
+    "ru": "Перевод",
+    "bn": "অনুবাদ"
   },
   "transliteration": {
     "de": "Transliteration",
     "en": "Transliteration",
-    "ar": "اللفظ اللاتيني"
+    "ar": "اللفظ اللاتيني",
+    "tr": "Transkripsiyon",
+    "id": "Transliterasi",
+    "ms": "Transliterasi",
+    "fr": "Translittération",
+    "es": "Transliteración",
+    "ur": "نقل حرفی",
+    "ru": "Транскрипция",
+    "bn": "উচ্চারণ"
   },
   "transliteration_optional": {
     "de": "Transliteration (optional)",
@@ -4315,8 +4851,8 @@
     "tr": "Yatsı Akşamdan %d dk sonra",
     "id": "Isya %d mnt setelah Magrib",
     "ms": "Isyak %d min selepas Maghrib",
-    "fr": "Isha %d min après le Maghreb",
-    "es": "Isha %d min después del Magreb",
+    "fr": "Isha %d min après le Maghrib",
+    "es": "Isha %d min después del Maghrib",
     "ur": "عشاء مغرب کے %d منٹ بعد",
     "ru": "Иша через %d мин после Магриба",
     "bn": "মাগরিবের %d মিনিট পর এশা"
@@ -4937,42 +5473,78 @@
     "en": "New Islamic day in 5 minutes",
     "ar": "اليوم الإسلامي الجديد خلال 5 دقائق",
     "tr": "5 dakika içinde yeni İslami gün",
-    "fr": "Nouveau jour islamique dans 5 minutes"
+    "fr": "Nouveau jour islamique dans 5 minutes",
+    "id": "Hari Islam baru dalam 5 menit",
+    "ms": "Hari Islam baharu dalam 5 minit",
+    "es": "Nuevo día islámico en 5 minutos",
+    "ur": "5 منٹ میں نیا اسلامی دن",
+    "ru": "Новый исламский день через 5 минут",
+    "bn": "৫ মিনিট পর নতুন ইসলামিক দিন"
   },
   "maghrib_5min_warning_sub": {
     "de": "Maghrib steht bevor",
     "en": "Maghrib is approaching",
     "ar": "المغرب يقترب",
     "tr": "Akşam yaklaşıyor",
-    "fr": "Le Maghreb approche"
+    "fr": "Le Maghrib approche",
+    "id": "Maghrib sebentar lagi",
+    "ms": "Maghrib semakin hampir",
+    "es": "Se acerca el Maghrib",
+    "ur": "مغرب کا وقت قریب ہے",
+    "ru": "Приближается Магриб",
+    "bn": "মাগরিব ঘনিয়ে আসছে"
   },
   "maghrib_5min_warning_desc": {
     "de": "Mit Maghrib beginnt der neue islamische Tag. Alle täglichen Tracks (Dhikr, Adhkar, Koran) werden zurückgestellt.",
     "en": "With Maghrib, the new Islamic day begins. All daily tracks (Dhikr, Adhkar, Quran) will be reset.",
     "ar": "مع صلاة المغرب يبدأ اليوم الإسلامي الجديد، وسيتم إعادة تعيين جميع مسارات المتابعة اليومية.",
     "tr": "Akşam namazı ile yeni İslami gün başlar. Tüm günlük takipler sıfırlanacaktır.",
-    "fr": "Avec le Maghreb commence le nouveau jour islamique. Tous les suivis quotidiens seront réinitialisés."
+    "fr": "Avec le Maghrib commence le nouveau jour islamique. Tous les suivis quotidiens seront réinitialisés.",
+    "id": "Dengan Maghrib, hari Islam yang baru dimulai. Semua catatan harian (Zikir, Adzkar, Al-Qur'an) akan diatur ulang.",
+    "ms": "Dengan masuknya Maghrib, hari Islam baharu bermula. Semua rekod harian (Tasbih, Zikir, Al-Quran) akan ditetapkan semula.",
+    "es": "Con el Maghrib comienza el nuevo día islámico. Todos los registros diarios (Dhikr, Adhkar, Corán) se reiniciarán.",
+    "ur": "مغرب کے ساتھ نیا اسلامی دن شروع ہوتا ہے۔ تمام روزانہ ریکارڈ (ذکر، اذکار، قرآن) ری سیٹ ہو جائیں گے۔",
+    "ru": "С Магрибом начинается новый исламский день. Все дневные показатели (зикр, азкары, Коран) будут сброшены.",
+    "bn": "মাগরিবের সাথে নতুন ইসলামিক দিন শুরু হয়। প্রতিদিনের সব হিসাব (জিকির, আজকার, কুরআন) রিসেট হয়ে যাবে।"
   },
   "maghrib_countdown_title": {
     "de": "Neuer islamischer Tag",
     "en": "New Islamic Day",
     "ar": "اليوم الإسلامي الجديد",
     "tr": "Yeni İslami Gün",
-    "fr": "Nouveau jour islamique"
+    "fr": "Nouveau jour islamique",
+    "id": "Hari Islam Baru",
+    "ms": "Hari Islam Baharu",
+    "es": "Nuevo día islámico",
+    "ur": "نیا اسلامی دن",
+    "ru": "Новый исламский день",
+    "bn": "নতুন ইসলামিক দিন"
   },
   "maghrib_countdown_sub": {
     "de": "Tages-Tracks werden bei Maghrib zurückgestellt",
     "en": "Daily tracks will be reset at Maghrib",
     "ar": "ستتم إعادة تعيين المسارات عند المغرب",
     "tr": "Akşam vakti günlük takipler sıfırlanacak",
-    "fr": "Les suivis seront réinitialisés au Maghreb"
+    "fr": "Les suivis seront réinitialisés au Maghrib",
+    "id": "Catatan harian akan diatur ulang saat Maghrib",
+    "ms": "Rekod harian akan ditetapkan semula pada waktu Maghrib",
+    "es": "Los registros diarios se reiniciarán en el Maghrib",
+    "ur": "روزانہ ریکارڈ مغرب پر ری سیٹ ہو جائیں گے",
+    "ru": "Дневные показатели обнулятся с наступлением Магриба",
+    "bn": "মাগরিবে প্রতিদিনের হিসাব রিসেট হবে"
   },
   "maghrib_day_reset_complete": {
     "de": "Neuer islamischer Tag hat begonnen! ✨ Deine Tracks wurden zurückgestellt.",
     "en": "New Islamic day has begun! ✨ Your tracks have been reset.",
     "ar": "بدأ اليوم الإسلامي الجديد! ✨ تم إعادة تعيين المسارات اليومية.",
     "tr": "Yeni İslami gün başladı! ✨ Günlük takipleriniz sıfırlandı.",
-    "fr": "Le nouveau jour islamique a commencé ! ✨ Vos suivis ont été réinitialisés."
+    "fr": "Le nouveau jour islamique a commencé ! ✨ Vos suivis ont été réinitialisés.",
+    "id": "Hari Islam baru telah dimulai! ✨ Catatan Anda telah diatur ulang.",
+    "ms": "Hari Islam baharu telah bermula! ✨ Rekod anda telah ditetapkan semula.",
+    "es": "¡Ha comenzado el nuevo día islámico! ✨ Tus registros se han reiniciado.",
+    "ur": "نیا اسلامی دن شروع ہو گیا ہے! ✨ آپ کے ریکارڈ ری سیٹ ہو گئے ہیں۔",
+    "ru": "Начался новый исламский день! ✨ Ваши показатели сброшены.",
+    "bn": "নতুন ইসলামিক দিন শুরু হয়েছে! ✨ আপনার হিসাব রিসেট করা হয়েছে।"
   },
   "vibration_strength": {
     "de": "Vibrationsstärke",
@@ -5025,5 +5597,27 @@
     "ur": "بہت تیز",
     "ru": "Очень сильная",
     "bn": "খুব শক্তিশালী"
+  },
+  "tasbih_live_start_fmt": {
+    "de": "Start: %@ / %@ · %@/Min",
+    "en": "Start: %@ / %@ · %@/min",
+    "ar": "البداية: %@ / %@ · %@/د",
+    "tr": "Başlangıç: %@ / %@ · %@/dk",
+    "id": "Mulai: %@ / %@ · %@/mnt",
+    "ms": "Mula: %@ / %@ · %@/min",
+    "fr": "Départ : %@ / %@ · %@/min",
+    "es": "Inicio: %@ / %@ · %@/min",
+    "ur": "آغاز: %@ / %@ · %@/منٹ",
+    "ru": "Старт: %@ / %@ · %@/мин",
+    "bn": "শুরু: %@ / %@ · %@/মিনিট",
+    "fa": "شروع: %@ / %@ · %@/دقیقه",
+    "ha": "Farko: %@ / %@ · %@/minti",
+    "jv": "Wiwit: %@ / %@ · %@/mnt",
+    "ku": "Destpêk: %@ / %@ · %@/خولەک",
+    "pa": "ਸ਼ੁਰੂ: %@ / %@ · %@/ਮਿੰਟ",
+    "ps": "پیل: %@ / %@ · %@/دقیقه",
+    "so": "Bilow: %@ / %@ · %@/daq",
+    "sw": "Mwanzo: %@ / %@ · %@/dak",
+    "uz": "Boshlash: %@ / %@ · %@/daq"
   }
 }

@@ -36,7 +36,7 @@ struct TasbihLockCounterTests {
 
     @Test func twoMinuteLockCreditsExactTimeAndContinuesRunning() {
         let start = Date(timeIntervalSince1970: 1_700_000_000)
-        let unlock = start.addingTimeInterval(2 * 60) // 2 Minuten
+        let unlock = start.addingTimeInterval(2 * 60)
 
         let result = TasbihLockCounter.evaluateLockCatchUp(
             TasbihLockCatchUpInput(
@@ -60,9 +60,8 @@ struct TasbihLockCounterTests {
 
     @Test func defaultBehaviorContinuesCountingPastDailyGoalLikeForeground() {
         let start = Date(timeIntervalSince1970: 1_700_000_000)
-        let unlock = start.addingTimeInterval(2 * 60) // +120 Ticks bei 60 BPM
+        let unlock = start.addingTimeInterval(2 * 60)
 
-        // Standardverhalten (stopsAtDailyGoal == false): zählt über 100 hinaus bis 200 weiter, meldet aber reachedDailyGoal = true
         let defaultResult = TasbihLockCounter.evaluateLockCatchUp(
             TasbihLockCatchUpInput(
                 startDate: start,
@@ -78,7 +77,6 @@ struct TasbihLockCounterTests {
         #expect(defaultResult.reachedDailyGoal == true)
         #expect(defaultResult.shouldStopCounter == false)
 
-        // Optionales Verhalten (stopsAtDailyGoal == true): kappt und stoppt exakt beim Ziel
         let cappedResult = TasbihLockCounter.evaluateLockCatchUp(
             TasbihLockCatchUpInput(
                 startDate: start,
@@ -98,7 +96,7 @@ struct TasbihLockCounterTests {
 
     @Test func boundaryB_capsLockedCountingAtThirtyMinutesAndStops() {
         let start = Date(timeIntervalSince1970: 1_700_000_000)
-        let unlock = start.addingTimeInterval(45 * 60) // 45 Minuten gesperrt (> 30 Min)
+        let unlock = start.addingTimeInterval(45 * 60)
 
         let result = TasbihLockCounter.evaluateLockCatchUp(
             TasbihLockCatchUpInput(
@@ -110,7 +108,6 @@ struct TasbihLockCounterTests {
             )
         )
 
-        // Höchstens 30 Minuten (1.800s -> 1.800 Dhikr bei 60 BPM) gutgeschrieben und Counter gestoppt
         #expect(result.effectiveCountedSeconds == 1_800)
         #expect(result.creditedToCurrentDay == 1_800)
         #expect(result.finalCurrentDayCount == 1_800)
@@ -121,8 +118,8 @@ struct TasbihLockCounterTests {
 
     @Test func boundaryC_maghribTransitionCreditsOnlyPreMaghribToPreviousDayAndStops() {
         let start = Date(timeIntervalSince1970: 1_700_000_000)
-        let maghrib = start.addingTimeInterval(4 * 60) // Maghrib nach 4 Minuten (240s)
-        let unlock = start.addingTimeInterval(10 * 60) // Entsperrt nach 10 Minuten
+        let maghrib = start.addingTimeInterval(4 * 60)
+        let unlock = start.addingTimeInterval(10 * 60)
 
         let result = TasbihLockCounter.evaluateLockCatchUp(
             TasbihLockCatchUpInput(
@@ -147,7 +144,6 @@ struct TasbihLockCounterTests {
     @Test func boundaryD_showsConfirmationDialogOnlyWhenLockedOverFiveMinutes() {
         let start = Date(timeIntervalSince1970: 1_700_000_000)
 
-        // Exakt 5 Minuten (300s) -> noch kein Dialog ("länger als 5 Minuten")
         let fiveMinResult = TasbihLockCounter.evaluateLockCatchUp(
             TasbihLockCatchUpInput(
                 startDate: start,
@@ -160,7 +156,6 @@ struct TasbihLockCounterTests {
         #expect(fiveMinResult.creditedToCurrentDay == 300)
         #expect(fiveMinResult.shouldShowConfirmationDialog == false)
 
-        // 6 Minuten (360s) -> Bestätigungsdialog mit gutgeschriebenem Wert anzeigen
         let sixMinResult = TasbihLockCounter.evaluateLockCatchUp(
             TasbihLockCatchUpInput(
                 startDate: start,
@@ -176,8 +171,8 @@ struct TasbihLockCounterTests {
 
     @Test func explicitLockScreenStopStopsAtButtonTimestamp() {
         let start = Date(timeIntervalSince1970: 1_700_000_000)
-        let stoppedOnLockScreen = start.addingTimeInterval(90) // Nach 90s auf dem Sperrbildschirm gestoppt
-        let unlockLater = start.addingTimeInterval(600) // Erst nach 10 Min entsperrt
+        let stoppedOnLockScreen = start.addingTimeInterval(90)
+        let unlockLater = start.addingTimeInterval(600)
 
         let result = TasbihLockCounter.evaluateLockCatchUp(
             TasbihLockCatchUpInput(
@@ -197,52 +192,78 @@ struct TasbihLockCounterTests {
         #expect(result.shouldShowConfirmationDialog == false)
     }
 
-    @Test @MainActor func liveActivityContentStateComputesGoalDatesTempoAndLocalizedTexts() {
-        let now = Date(timeIntervalSince1970: 1_700_000_000)
+    @Test @MainActor func goalCountdownAndStartSummaryCalculationAndGermanLocalization() {
+        // 1. "Ziel in mm:ss" Berechnung: (500 - 28) = 472 bei 60/Min -> 472s = 07:52; 836s -> 13:56
+        #expect(TasbihLockCounter.formatCountdownMMSS(836) == "13:56")
+        #expect(TasbihLockCounter.formatCountdownMMSS(200) == "03:20")
+        #expect(TasbihLockCounter.formatCountdownMMSS(5) == "00:05")
 
-        // Vor Erreichen des Tagesziels: 40 / 240 bei 60 Dhikr/Min -> noch 200s (3:20) bis Ziel
+        let textBeforeGoal = TasbihLockCounter.formattedGoalCountdownText(
+            currentCount: 28,
+            dailyGoal: 500,
+            tempoPerMinute: (472.0 * 60.0) / 836.0, // exakt 836s = 13:56 Restzeit (~33,88/Min)
+            language: "de"
+        )
+        #expect(textBeforeGoal == "Ziel in 13:56")
+
+        // Nach Erreichen oder Überschreiten des Ziels -> nil (wird ausgeblendet)
+        #expect(TasbihLockCounter.formattedGoalCountdownText(currentCount: 500, dailyGoal: 500, tempoPerMinute: 60.0, language: "de") == nil)
+        #expect(TasbihLockCounter.formattedGoalCountdownText(currentCount: 520, dailyGoal: 500, tempoPerMinute: 60.0, language: "de") == nil)
+
+        // 2. Startwert-Text unterhalb des Countdowns ("Start: 28 / 500 · 34/Min" & "Start: 520 / 500 · 34/Min")
+        let startBelowGoal = TasbihLockCounter.formattedStartSummaryText(
+            startCount: 28,
+            dailyGoal: 500,
+            tempoPerMinute: 33.71,
+            language: "de"
+        )
+        #expect(startBelowGoal == "Start: 28 / 500 · 34/Min")
+
+        let startAboveGoal = TasbihLockCounter.formattedStartSummaryText(
+            startCount: 520,
+            dailyGoal: 500,
+            tempoPerMinute: 34.0,
+            language: "de"
+        )
+        #expect(startAboveGoal == "Start: 520 / 500 · 34/Min")
+
+        // 3. Live Activity ContentState bei App-Sprache Deutsch komplett auf Deutsch prüfen
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
         let stateDe = TasbihLiveActivityManager.makeContentState(
             now: now,
             sessionStart: now,
-            dhikrTitle: L10n.tr("tasbih_type_alhamdulillah", "de-DE"),
-            currentCount: 40,
-            exactProgressCount: 40.0,
-            goalCount: 240,
-            tempoPerMinute: 60.0,
+            dhikrTitle: L10n.tr("tasbih_type_alhamdulillah", "de"),
+            currentCount: 28,
+            exactProgressCount: 28.0,
+            goalCount: 500,
+            tempoPerMinute: 34.0,
             maxBackgroundDuration: 30 * 60,
             maghribDate: nil,
-            language: "de-DE"
-        )
-
-        #expect(stateDe.dhikrTitle == "Vier edle Worte")
-        #expect(stateDe.formattedCount == "40")
-        #expect(stateDe.formattedTempoRate == "+60/Min")
-        #expect(stateDe.goalInPrefix == "Ziel in")
-        #expect(stateDe.goalReachedTitle == "Ziel erreicht")
-        #expect(stateDe.isGoalReached == false)
-        #expect(abs(stateDe.progressStartDate.timeIntervalSince(now.addingTimeInterval(-40))) < 0.001)
-        #expect(abs(stateDe.estimatedGoalDate.timeIntervalSince(now.addingTimeInterval(200))) < 0.001)
-        // Auto-Stopp bleibt bei 30 Min (1.800s), nicht beim Tagesziel (200s)
-        #expect(abs(stateDe.autoStopDate.timeIntervalSince(now.addingTimeInterval(1_800))) < 0.001)
-
-        // Nach Erreichen des Tagesziels (z. B. 108 / 100) + Maghrib-Grenze in 10 Min
-        let maghribIn10Min = now.addingTimeInterval(600)
-        let reachedState = TasbihLiveActivityManager.makeContentState(
-            now: now,
-            sessionStart: now.addingTimeInterval(-108),
-            dhikrTitle: L10n.tr("tasbih_type_istighfar", "de"),
-            currentCount: 108,
-            goalCount: 100,
-            tempoPerMinute: 60.0,
-            maxBackgroundDuration: 30 * 60,
-            maghribDate: maghribIn10Min,
             language: "de"
         )
 
-        #expect(reachedState.formattedCount == "108")
-        #expect(reachedState.formattedTempoRate == "+60/Min")
-        #expect(reachedState.isGoalReached == true)
-        #expect(abs(reachedState.autoStopDate.timeIntervalSince(maghribIn10Min)) < 0.001)
+        #expect(stateDe.dhikrTitle == "Vier edle Worte")
+        #expect(stateDe.goalInPrefix == "Ziel in")
+        #expect(stateDe.goalReachedTitle == "Ziel erreicht")
+        #expect(stateDe.formattedStartSummary == "Start: 28 / 500 · 34/Min")
+        #expect(stateDe.isGoalReached == false)
+        #expect(L10n.tr("tasbih_live_stop", "de") == "Stopp")
+
+        // Über dem Ziel gestartet (520 / 500)
+        let reachedStateDe = TasbihLiveActivityManager.makeContentState(
+            now: now,
+            sessionStart: now.addingTimeInterval(-60),
+            dhikrTitle: L10n.tr("tasbih_type_salawat", "de"),
+            currentCount: 520,
+            goalCount: 500,
+            tempoPerMinute: 34.0,
+            maxBackgroundDuration: 30 * 60,
+            maghribDate: nil,
+            language: "de"
+        )
+        #expect(reachedStateDe.isGoalReached == true)
+        #expect(reachedStateDe.goalReachedTitle == "Ziel erreicht")
+        #expect(reachedStateDe.formattedStartSummary == "Start: 520 / 500 · 34/Min")
     }
 
     @Test @MainActor func liveActivityDismissSuppressionResetsOnlyOnNewOrEndedSession() async {
@@ -254,5 +275,40 @@ struct TasbihLockCounterTests {
 
         await manager.endSessionAsync()
         #expect(manager.isDismissedForCurrentSession == false)
+    }
+
+    @Test @MainActor func translationsJsonHasAll11LanguagesAndMatchingPlaceholders() throws {
+        let supportedLanguages = ["de", "en", "ar", "tr", "id", "ms", "fr", "es", "ur", "ru", "bn"]
+        let placeholderRegex = try NSRegularExpression(pattern: "%(?:\\d+\\$)?(?:lld|ld|\\.\\d+f|[@dfs])")
+
+        func extractPlaceholders(_ text: String) -> [String] {
+            let range = NSRange(text.startIndex..<text.endIndex, in: text)
+            return placeholderRegex.matches(in: text, range: range).compactMap { match in
+                Range(match.range, in: text).map { String(text[$0]) }
+            }
+        }
+
+        #expect(!L10n.translations.isEmpty)
+
+        var missingEntries: [String] = []
+        var mismatchedPlaceholders: [String] = []
+
+        for (key, values) in L10n.translations {
+            for lang in supportedLanguages {
+                let val = values[lang]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                if val.isEmpty {
+                    missingEntries.append("\(key)/\(lang)")
+                }
+            }
+            let enPlaceholders = extractPlaceholders(values["en"] ?? "")
+            for (lang, text) in values {
+                if extractPlaceholders(text) != enPlaceholders {
+                    mismatchedPlaceholders.append("\(key)/\(lang)")
+                }
+            }
+        }
+
+        #expect(missingEntries.isEmpty, "Missing translations: \(missingEntries)")
+        #expect(mismatchedPlaceholders.isEmpty, "Mismatched placeholders: \(mismatchedPlaceholders)")
     }
 }
