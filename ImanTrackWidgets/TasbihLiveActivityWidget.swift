@@ -194,7 +194,7 @@ private struct TasbihLiveActivityRowContent: View {
                 lineWidth: 5
             )
             
-            // 2. Mitte: Kategorie-Titel, großer Ziel-Countdown / "Ziel erreicht ✓", darunter Startwert · Tempo (+ Sitzungsuhr)
+            // 2. Mitte: Kategorie-Titel, großer Ziel-Countdown / "Ziel erreicht ✓", darunter Startwert (+ Sitzungsuhr)
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 5) {
                     Circle()
@@ -280,7 +280,7 @@ private struct TasbihLiveActivityRowContent: View {
                             timerInterval: intervals.sessionElapsedInterval,
                             pauseTime: nil,
                             countsDown: false,
-                            showsHours: false
+                            showsHours: true
                         )
                         .font(.system(size: 11.5, weight: .medium, design: .rounded))
                         .monospacedDigit()
@@ -300,12 +300,14 @@ private struct TasbihLiveActivityRowContent: View {
                         Text(
                             timerInterval: intervals.countdownInterval,
                             pauseTime: nil,
-                            countsDown: true
+                            countsDown: true,
+                            showsHours: true
                         )
                         .font(.system(size: 22, weight: .bold, design: .rounded))
                         .monospacedDigit()
                         .foregroundColor(.white)
                         .lineLimit(1)
+                        .minimumScaleFactor(0.8)
                     }
                     
                     Text(state.formattedStartSummary)
@@ -394,14 +396,16 @@ struct TasbihLiveActivityWidget: Widget {
                     Text(
                         timerInterval: intervals.countdownInterval,
                         pauseTime: nil,
-                        countsDown: true
+                        countsDown: true,
+                        showsHours: true
                     )
                     .font(.system(size: 12, weight: .semibold, design: .rounded))
                     .monospacedDigit()
                     .foregroundColor(.white)
                     .lineLimit(1)
+                    .minimumScaleFactor(0.75)
                     .multilineTextAlignment(.trailing)
-                    .frame(maxWidth: 52)
+                    .frame(maxWidth: 56)
                 }
             } minimal: {
                 let intervals = context.state.resolvedIntervals(attributesSessionStart: context.attributes.sessionStartDate)

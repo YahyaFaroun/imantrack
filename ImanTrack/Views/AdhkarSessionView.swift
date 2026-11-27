@@ -452,6 +452,8 @@ struct AdhkarSessionView: View {
             }
             .onChange(of: scenePhase) { _, newPhase in
                 if newPhase == .background {
+                    stopAutoCount()
+                    audioPlayer.handleEnteredBackground()
                     isSessionActive = true
                     lastActiveSessionId = type.idStr
                 }
@@ -594,6 +596,7 @@ struct AdhkarSessionView: View {
             
             guard shouldAutoStart else { return }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                guard scenePhase == .active else { return }
                 if let proxy = proxy {
                     if isVoice && isVoiceMode {
                         toggleVoicePlayback(item: nextItem, proxy: proxy)

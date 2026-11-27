@@ -18,13 +18,15 @@ final class TasbihBeadClickPlayer {
 
     private var engine: AVAudioEngine? = nil
     private var clickNode: AVAudioPlayerNode? = nil
-    private var keepAliveNode: AVAudioPlayerNode? = nil
     private var clickBuffer: AVAudioPCMBuffer? = nil
-    private var silentLoopBuffer: AVAudioPCMBuffer? = nil
     private var interruptionObserver: NSObjectProtocol? = nil
 
     var isEngineRunning: Bool {
         engine?.isRunning ?? false
+    }
+
+    var attachedPlayerNodeCount: Int {
+        engine?.attachedNodes.filter { $0 is AVAudioPlayerNode }.count ?? 0
     }
 
     init() {}
@@ -44,9 +46,10 @@ final class TasbihBeadClickPlayer {
     }
 
     /// Aktiviert die Audio-Session (`.playback` + `.mixWithOthers`) und startet die Engine für den laufenden Auto-Counter.
+    /// Bewusst ohne lautlosen Loop-Puffer (kein stilles Audio zum Wachhalten / App-Review-Richtlinie 2.5.4).
     func startSession() {
         loadBuffersIfNeeded()
-        guard let clickBuffer, let silentLoopBuffer else { return }
+        guard let clickBuffer else { return }
 
         #if os(iOS) && !SKIP
         do {
@@ -65,19 +68,12 @@ final class TasbihBeadClickPlayer {
         if engine == nil {
             let newEngine = AVAudioEngine()
             let newClickNode = AVAudioPlayerNode()
-            let newKeepAliveNode = AVAudioPlayerNode()
-            newKeepAliveNode.volume = 0.0
 
             newEngine.attach(newClickNode)
-            newEngine.attach(newKeepAliveNode)
-
-            let format = clickBuffer.format
-            newEngine.connect(newClickNode, to: newEngine.mainMixerNode, format: format)
-            newEngine.connect(newKeepAliveNode, to: newEngine.mainMixerNode, format: format)
+            newEngine.connect(newClickNode, to: newEngine.mainMixerNode, format: clickBuffer.format)
 
             self.engine = newEngine
             self.clickNode = newClickNode
-            self.keepAliveNode = newKeepAliveNode
         }
 
         registerInterruptionObserverIfNeeded()
@@ -85,10 +81,6 @@ final class TasbihBeadClickPlayer {
         do {
             if let engine, !engine.isRunning {
                 try engine.start()
-            }
-            if let keepAliveNode, !keepAliveNode.isPlaying {
-                keepAliveNode.play()
-                keepAliveNode.scheduleBuffer(silentLoopBuffer, at: nil, options: .loops, completionHandler: nil)
             }
             if let clickNode, !clickNode.isPlaying {
                 clickNode.play()
@@ -112,10 +104,6 @@ final class TasbihBeadClickPlayer {
                 try AVAudioSession.sharedInstance().setActive(true)
                 #endif
                 try engine.start()
-                if let keepAliveNode, let silentLoopBuffer, !keepAliveNode.isPlaying {
-                    keepAliveNode.play()
-                    keepAliveNode.scheduleBuffer(silentLoopBuffer, at: nil, options: .loops, completionHandler: nil)
-                }
             } catch {
                 print("[BeadClick] Could not restart engine for click: \(error)")
                 return
@@ -137,7 +125,6 @@ final class TasbihBeadClickPlayer {
         removeInterruptionObserver()
 
         clickNode?.stop()
-        keepAliveNode?.stop()
         if let engine {
             if engine.isRunning {
                 engine.stop()
@@ -145,7 +132,6 @@ final class TasbihBeadClickPlayer {
             engine.reset()
         }
         clickNode = nil
-        keepAliveNode = nil
         engine = nil
         configuredCategory = nil
         configuredOptions = []
@@ -160,7 +146,7 @@ final class TasbihBeadClickPlayer {
     }
 
     private func loadBuffersIfNeeded() {
-        guard clickBuffer == nil || silentLoopBuffer == nil else { return }
+        guard clickBuffer == nil else { return }
         guard let url = Bundle.main.url(
             forResource: Self.bundledAudioFileName,
             withExtension: Self.bundledAudioFileExtension
@@ -181,20 +167,6 @@ final class TasbihBeadClickPlayer {
             self.clickBuffer = loadedClick
         } catch {
             print("[BeadClick] Failed reading bead_click.wav: \(error)")
-            return
-        }
-
-        // Stiller Loop-Puffer (0.5 s digitale Stille), hält den Audio-Render-Thread zwischen weit auseinanderliegenden Dhikr-Schritten wach
-        let silentFrames = max(AVAudioFrameCount(1), AVAudioFrameCount(format.sampleRate * 0.5))
-        if let silent = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: silentFrames) {
-            silent.frameLength = silentFrames
-            if let channelData = silent.floatChannelData {
-                let channels = Int(format.channelCount)
-                for ch in 0..<channels {
-                    memset(channelData[ch], 0, Int(silentFrames) * MemoryLayout<Float>.size)
-                }
-            }
-            self.silentLoopBuffer = silent
         }
     }
 
@@ -220,12 +192,6 @@ final class TasbihBeadClickPlayer {
                         try? AVAudioSession.sharedInstance().setActive(true)
                         if let engine = self.engine, !engine.isRunning {
                             try? engine.start()
-                        }
-                        if let keepAliveNode = self.keepAliveNode,
-                           let silentLoopBuffer = self.silentLoopBuffer,
-                           !keepAliveNode.isPlaying {
-                            keepAliveNode.play()
-                            keepAliveNode.scheduleBuffer(silentLoopBuffer, at: nil, options: .loops, completionHandler: nil)
                         }
                         if let clickNode = self.clickNode, !clickNode.isPlaying {
                             clickNode.play()

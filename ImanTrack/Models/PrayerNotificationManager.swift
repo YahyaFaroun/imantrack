@@ -58,9 +58,21 @@ final class PrayerNotificationManager: NSObject, ObservableObject, AVAudioPlayer
     @Published var isPlayingPreview: Bool = false
     @Published var previewingSound: String? = nil
     private var audioPlayer: AVAudioPlayer?
+    private var backgroundObserver: NSObjectProtocol?
     
     private override init() {
         super.init()
+        backgroundObserver = NotificationCenter.default.addObserver(
+            forName: UIApplication.didEnterBackgroundNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                if self?.isPlayingPreview == true || self?.audioPlayer != nil {
+                    self?.stopPreview()
+                }
+            }
+        }
     }
     
     // MARK: - Permission
@@ -121,6 +133,9 @@ final class PrayerNotificationManager: NSObject, ObservableObject, AVAudioPlayer
         audioPlayer = nil
         isPlayingPreview = false
         previewingSound = nil
+        if !TasbihBeadClickPlayer.shared.isSessionActive && !AdhkarAudioPlayer.shared.isPlaying && !AdhkarAudioPlayer.shared.isPlayingPreview {
+            try? AVAudioSession.sharedInstance().setActive(false, options: [.notifyOthersOnDeactivation])
+        }
     }
     
     nonisolated func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {

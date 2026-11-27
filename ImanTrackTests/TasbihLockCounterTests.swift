@@ -195,10 +195,13 @@ struct TasbihLockCounterTests {
     }
 
     @Test @MainActor func goalCountdownAndStartSummaryCalculationAndGermanLocalization() {
-        // 1. "Ziel in mm:ss" Berechnung: (500 - 28) = 472 bei 60/Min -> 472s = 07:52; 836s -> 13:56
+        // 1. "Ziel in h:mm:ss / mm:ss" Berechnung: (500 - 28) = 472 bei 60/Min -> 472s = 07:52; 836s -> 13:56; >= 1h -> h:mm:ss
         #expect(TasbihLockCounter.formatCountdownMMSS(836) == "13:56")
         #expect(TasbihLockCounter.formatCountdownMMSS(200) == "03:20")
         #expect(TasbihLockCounter.formatCountdownMMSS(5) == "00:05")
+        #expect(TasbihLockCounter.formatCountdownMMSS(3600) == "1:00:00")
+        #expect(TasbihLockCounter.formatCountdownMMSS(3909) == "1:05:09")
+        #expect(TasbihLockCounter.formatCountdownMMSS(11_880) == "3:18:00")
 
         let textBeforeGoal = TasbihLockCounter.formattedGoalCountdownText(
             currentCount: 28,
@@ -208,18 +211,26 @@ struct TasbihLockCounterTests {
         )
         #expect(textBeforeGoal == "Ziel in 13:56")
 
+        let textOverOneHour = TasbihLockCounter.formattedGoalCountdownText(
+            currentCount: 0,
+            dailyGoal: 1_000,
+            tempoPerMinute: 60.0 / 11.88, // Sayyidul Istighfar normal -> 11.880s = 3:18:00
+            language: "de"
+        )
+        #expect(textOverOneHour == "Ziel in 3:18:00")
+
         // Nach Erreichen oder Überschreiten des Ziels -> nil (wird ausgeblendet)
         #expect(TasbihLockCounter.formattedGoalCountdownText(currentCount: 500, dailyGoal: 500, tempoPerMinute: 60.0, language: "de") == nil)
         #expect(TasbihLockCounter.formattedGoalCountdownText(currentCount: 520, dailyGoal: 500, tempoPerMinute: 60.0, language: "de") == nil)
 
-        // 2. Startwert-Text unterhalb des Countdowns ("Start: 28 / 500 · 34/Min" & "Start: 520 / 500 · 34/Min")
+        // 2. Startwert-Text unterhalb des Countdowns ohne Tempo-Angabe ("Start: 28 / 500" & "Start: 520 / 500")
         let startBelowGoal = TasbihLockCounter.formattedStartSummaryText(
             startCount: 28,
             dailyGoal: 500,
             tempoPerMinute: 33.71,
             language: "de"
         )
-        #expect(startBelowGoal == "Start: 28 / 500 · 34/Min")
+        #expect(startBelowGoal == "Start: 28 / 500")
 
         let startAboveGoal = TasbihLockCounter.formattedStartSummaryText(
             startCount: 520,
@@ -227,7 +238,7 @@ struct TasbihLockCounterTests {
             tempoPerMinute: 34.0,
             language: "de"
         )
-        #expect(startAboveGoal == "Start: 520 / 500 · 34/Min")
+        #expect(startAboveGoal == "Start: 520 / 500")
 
         // 3. Live Activity ContentState bei App-Sprache Deutsch komplett auf Deutsch prüfen
         let now = Date(timeIntervalSince1970: 1_700_000_000)
@@ -247,7 +258,7 @@ struct TasbihLockCounterTests {
         #expect(stateDe.dhikrTitle == "Vier edle Worte")
         #expect(stateDe.goalInPrefix == "Ziel in")
         #expect(stateDe.goalReachedTitle == "Ziel erreicht")
-        #expect(stateDe.formattedStartSummary == "Start: 28 / 500 · 34/Min")
+        #expect(stateDe.formattedStartSummary == "Start: 28 / 500")
         #expect(stateDe.isGoalReached == false)
         #expect(L10n.tr("tasbih_live_stop", "de") == "Stopp")
 
@@ -265,7 +276,7 @@ struct TasbihLockCounterTests {
         )
         #expect(reachedStateDe.isGoalReached == true)
         #expect(reachedStateDe.goalReachedTitle == "Ziel erreicht")
-        #expect(reachedStateDe.formattedStartSummary == "Start: 520 / 500 · 34/Min")
+        #expect(reachedStateDe.formattedStartSummary == "Start: 520 / 500")
     }
 
     @Test @MainActor func liveActivityDismissSuppressionResetsOnlyOnNewOrEndedSession() async {
@@ -532,6 +543,7 @@ struct TasbihLockCounterTests {
         player.startSession()
         #expect(player.isSessionActive == true)
         #expect(player.isEngineRunning == true)
+        #expect(player.attachedPlayerNodeCount == 1) // Ausschließlich clickNode, kein stiller Loop-Node!
         #expect(player.configuredCategory == .playback)
         #expect(player.configuredOptions.contains(.mixWithOthers) == true)
 
@@ -688,5 +700,35 @@ struct TasbihLockCounterTests {
 
         #expect(missingEntries.isEmpty, "Missing translations: \(missingEntries)")
         #expect(mismatchedPlaceholders.isEmpty, "Mismatched placeholders: \(mismatchedPlaceholders)")
+    }
+
+    @Test @MainActor func lockedVibrationStepIntervalDefaultsToEveryStepAndSupportsNthStep() {
+        #expect(TasbihLockCounter.defaultLockedVibrationStepInterval == 1)
+
+        // Standard (1): jeder positive Zählschritt vibriert
+        #expect(TasbihLockCounter.shouldTriggerLockedVibration(forCount: 1) == true)
+        #expect(TasbihLockCounter.shouldTriggerLockedVibration(forCount: 2) == true)
+        #expect(TasbihLockCounter.shouldTriggerLockedVibration(forCount: 33) == true)
+        #expect(TasbihLockCounter.shouldTriggerLockedVibration(forCount: 0) == false)
+
+        // Jeder N-te Schritt (z. B. N = 5 oder N = 33)
+        #expect(TasbihLockCounter.shouldTriggerLockedVibration(forCount: 4, stepInterval: 5) == false)
+        #expect(TasbihLockCounter.shouldTriggerLockedVibration(forCount: 5, stepInterval: 5) == true)
+        #expect(TasbihLockCounter.shouldTriggerLockedVibration(forCount: 10, stepInterval: 5) == true)
+        #expect(TasbihLockCounter.shouldTriggerLockedVibration(forCount: 33, stepInterval: 33) == true)
+        #expect(TasbihLockCounter.shouldTriggerLockedVibration(forCount: 34, stepInterval: 33) == false)
+        #expect(TasbihLockCounter.shouldTriggerLockedVibration(forCount: 5, stepInterval: 0) == false)
+    }
+
+    @Test @MainActor func adhkarAudioStopsOnBackgroundPreservingBuild23Behavior() {
+        let player = AdhkarAudioPlayer()
+        player.playReciterPreview(reciter: "iapetus")
+        #expect(player.isPlayingPreview == true)
+
+        // Beim Verlassen der App muss Adhkar-Audio wie in Build 23 sofort stoppen (trotz UIBackgroundModes = ["audio"])
+        player.handleEnteredBackground()
+        #expect(player.isPlayingPreview == false)
+        #expect(player.isPlaying == false)
+        #expect(player.activeItemId == nil)
     }
 }

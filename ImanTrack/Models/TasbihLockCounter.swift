@@ -108,15 +108,32 @@ enum TasbihLockCounter {
         return max(1, Int(ceil(rawSeconds - 1e-9)))
     }
 
-    /// Formatiert Sekunden als "mm:ss" (z. B. 836s -> "13:56", 200s -> "03:20", 5s -> "00:05").
+    /// Konstante für gesperrte Vibration (bei aktivem Perlen-Klick):
+    /// `1` = jeder Zählschritt vibriert (Standard zum Testen), `N` = nur jeder N-te Zählschritt vibriert bei gesperrtem Display.
+    nonisolated static let defaultLockedVibrationStepInterval: Int = 1
+
+    /// Prüft, ob bei einem gesperrten Zählschritt vibriert werden soll (`count % stepInterval == 0`).
+    nonisolated static func shouldTriggerLockedVibration(
+        forCount count: Int,
+        stepInterval: Int = defaultLockedVibrationStepInterval
+    ) -> Bool {
+        guard stepInterval > 0, count > 0 else { return false }
+        return count % stepInterval == 0
+    }
+
+    /// Formatiert Sekunden als "h:mm:ss" ab 1 Stunde (z. B. 3909s -> "1:05:09") bzw. "mm:ss" darunter (z. B. 836s -> "13:56").
     nonisolated static func formatCountdownMMSS(_ totalSeconds: Int) -> String {
         let clamped = max(0, totalSeconds)
-        let minutes = clamped / 60
+        let hours = clamped / 3600
+        let minutes = (clamped % 3600) / 60
         let seconds = clamped % 60
+        if hours > 0 {
+            return String(format: "%d:%02d:%02d", hours, minutes, seconds)
+        }
         return String(format: "%02d:%02d", minutes, seconds)
     }
 
-    /// Lokalisierter "Ziel in mm:ss"-Text (gleicher Schlüssel `tasbih_live_goal_in` wie in der Live Activity).
+    /// Lokalisierter "Ziel in h:mm:ss" / "Ziel in mm:ss"-Text (gleicher Schlüssel `tasbih_live_goal_in` wie in der Live Activity).
     static func formattedGoalCountdownText(
         currentCount: Double,
         dailyGoal: Int,
@@ -133,21 +150,19 @@ enum TasbihLockCounter {
         return "\(L10n.tr("tasbih_live_goal_in", language)) \(formatCountdownMMSS(remaining))"
     }
 
-    /// Lokalisierter Startwert-Text für die Live Activity, z. B. "Start: 28 / 500 · 34/Min".
+    /// Lokalisierter Startwert-Text für die Live Activity ohne Tempo-Angabe, z. B. "Start: 28 / 500".
     static func formattedStartSummaryText(
         startCount: Int,
         dailyGoal: Int,
-        tempoPerMinute: Double,
+        tempoPerMinute: Double = 0,
         language: String
     ) -> String {
         let safeCount = max(0, startCount)
         let safeGoal = max(1, dailyGoal)
-        let displayRate = max(1, Int(max(0.1, tempoPerMinute).rounded()))
         return String(
             format: L10n.tr("tasbih_live_start_fmt", language),
             TasbihLiveActivityManager.formatNumber(safeCount),
-            TasbihLiveActivityManager.formatNumber(safeGoal),
-            TasbihLiveActivityManager.formatNumber(displayRate)
+            TasbihLiveActivityManager.formatNumber(safeGoal)
         )
     }
 

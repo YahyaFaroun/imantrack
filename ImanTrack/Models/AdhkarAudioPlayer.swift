@@ -26,10 +26,18 @@ final class AdhkarAudioPlayer: NSObject, ObservableObject, AVAudioPlayerDelegate
     private var onFinished: (() -> Void)?
     
     private var currentFileName: String?
+    private var backgroundObserver: NSObjectProtocol?
     
     override init() {
         super.init()
         setupAudioSession()
+        registerBackgroundObserver()
+    }
+    
+    deinit {
+        if let backgroundObserver {
+            NotificationCenter.default.removeObserver(backgroundObserver)
+        }
     }
     
     private func setupAudioSession() {
@@ -39,6 +47,38 @@ final class AdhkarAudioPlayer: NSObject, ObservableObject, AVAudioPlayerDelegate
         } catch {
             print("Failed to set audio session category: \(error)")
         }
+        #endif
+    }
+    
+    private func registerBackgroundObserver() {
+        #if os(iOS)
+        backgroundObserver = NotificationCenter.default.addObserver(
+            forName: UIApplication.didEnterBackgroundNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.handleEnteredBackground()
+            }
+        }
+        #endif
+    }
+    
+    /// Stellt das Verhalten aus Build 23 sicher: Trotz `UIBackgroundModes = ["audio"]` (nur für den Tasbih-Perlen-Klick)
+    /// wird Adhkar-Rezitations-Audio beim Verlassen der App sofort gestoppt und die `AVAudioSession` freigegeben.
+    func handleEnteredBackground() {
+        if isPlaying || activeItemId != nil || player != nil {
+            stop()
+        }
+        if isPlayingPreview || previewPlayer != nil {
+            stopPreview()
+        }
+    }
+    
+    private func deactivateAudioSessionIfIdle() {
+        #if os(iOS)
+        guard !isPlaying && !isPlayingPreview && !TasbihBeadClickPlayer.shared.isSessionActive else { return }
+        try? AVAudioSession.sharedInstance().setActive(false, options: [.notifyOthersOnDeactivation])
         #endif
     }
     
@@ -128,6 +168,7 @@ final class AdhkarAudioPlayer: NSObject, ObservableObject, AVAudioPlayerDelegate
         
         do {
             #if os(iOS)
+            try AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio, options: [.duckOthers])
             try AVAudioSession.sharedInstance().setActive(true)
             #endif
             player = try AVAudioPlayer(contentsOf: finalUrl)
@@ -181,6 +222,7 @@ final class AdhkarAudioPlayer: NSObject, ObservableObject, AVAudioPlayerDelegate
         #if os(iOS)
         UIApplication.shared.isIdleTimerDisabled = false
         #endif
+        deactivateAudioSessionIfIdle()
     }
     
     // MARK: - Reciter Preview
@@ -229,6 +271,7 @@ final class AdhkarAudioPlayer: NSObject, ObservableObject, AVAudioPlayerDelegate
         previewPlayer = nil
         isPlayingPreview = false
         previewingReciter = nil
+        deactivateAudioSessionIfIdle()
     }
     
     // MARK: - AVAudioPlayerDelegate

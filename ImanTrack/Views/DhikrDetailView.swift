@@ -63,6 +63,7 @@ struct DhikrDetailView: View {
     @State private var caughtUpCountBadge: Int? = nil
     @State private var inAppGoalCountdownText: String? = nil
     private let maxBackgroundAutoCountDuration: TimeInterval = 30 * 60 // Max. 30 Minuten Auto-Stopp bei gesperrtem Display
+    private let lockedVibrationStepInterval: Int = TasbihLockCounter.defaultLockedVibrationStepInterval // Standard: 1 (jeder Schritt vibriert gesperrt)
     @FocusState var isTextFieldFocused: Bool
     
     private var settings: UserSettings {
@@ -224,6 +225,9 @@ struct DhikrDetailView: View {
     }
     
     private var presetTasbihIntervals: TasbihIntervals? {
+        if customTasbih != nil {
+            return TasbihIntervals(langsam: 1.50, normal: 1.00, schnell: 0.75)
+        }
         guard let type = type else { return nil }
         switch type {
         case .istighfar:
@@ -322,6 +326,11 @@ struct DhikrDetailView: View {
     
     private var currentTempoPerMinute: Double {
         TasbihLockCounter.tempoPerMinute(forInterval: interval)
+    }
+
+    /// Einheitliche Tempo-Quelle für App-Zähler, In-App-Restzeit, Sperrbildschirm und Live Activity.
+    private var activeTempoPerMinute: Double {
+        (counterState == .running && runTempoPerMinute > 0) ? runTempoPerMinute : currentTempoPerMinute
     }
     
     private var tempoBinding: Binding<Double> {
@@ -576,7 +585,18 @@ struct DhikrDetailView: View {
                                     .font(.system(size: 11, weight: .semibold))
                                     .foregroundColor(Theme.islamicGreen)
                             }
+                            if settings.tasbihAutoCount,
+                               counterState == .running,
+                               getCurrentCount() < currentGoal,
+                               let countdownLabel = inAppGoalCountdownText {
+                                Text("· \(countdownLabel)")
+                                    .font(.system(size: 13, weight: .medium, design: .rounded))
+                                    .monospacedDigit()
+                                    .foregroundColor(.gray.opacity(0.8))
+                            }
                         }
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.72)
                             
                         if settings.tasbihAutoCount {
                             let iconName = counterState == .running ? "stop.fill" : "play.fill"
@@ -608,24 +628,6 @@ struct DhikrDetailView: View {
                 .onTapGesture {
                     handleCircleTap()
                 }
-
-                // Live-Countdown bis zum Tagesziel direkt unter dem Zähler (nur bei laufendem Auto-Counter vor Zielerreichung)
-                Group {
-                    if settings.tasbihAutoCount,
-                       counterState == .running,
-                       getCurrentCount() < currentGoal,
-                       let countdownLabel = inAppGoalCountdownText {
-                        Text(countdownLabel)
-                            .font(.system(size: 14, weight: .medium, design: .rounded))
-                            .monospacedDigit()
-                            .foregroundColor(.secondary)
-                            .transition(.opacity)
-                    } else {
-                        Color.clear
-                    }
-                }
-                .frame(height: 20)
-                .padding(.top, 10)
 
                 // Freier Bereich unterhalb des Zählkreises (symmetrisch zum oberen Bereich)
                 Spacer(minLength: 8)
@@ -1112,6 +1114,7 @@ struct DhikrDetailView: View {
         let displayedCount = countOverride ?? getCurrentCount()
         let exactCount = exactProgressOverride ?? currentExactProgressCount(at: anchorDate)
         let isBeadClickLive = settings.tasbihBeadClickEnabled
+        let unifiedTempo = activeTempoPerMinute
         if isNewStart {
             liveActivityThrottler.recordImmediateAnchorPush(count: displayedCount, at: anchorDate)
             TasbihLiveActivityManager.shared.startSession(
@@ -1120,7 +1123,7 @@ struct DhikrDetailView: View {
                 currentCount: displayedCount,
                 exactProgressCount: exactCount,
                 goalCount: currentGoal,
-                tempoPerMinute: currentTempoPerMinute,
+                tempoPerMinute: unifiedTempo,
                 isLiveCountingActive: isBeadClickLive,
                 maxBackgroundDuration: maxBackgroundAutoCountDuration,
                 maghribDate: maghrib,
@@ -1136,7 +1139,7 @@ struct DhikrDetailView: View {
                 currentCount: displayedCount,
                 exactProgressCount: exactCount,
                 goalCount: currentGoal,
-                tempoPerMinute: currentTempoPerMinute,
+                tempoPerMinute: unifiedTempo,
                 isLiveCountingActive: isBeadClickLive,
                 maxBackgroundDuration: maxBackgroundAutoCountDuration,
                 maghribDate: maghrib,
@@ -1199,7 +1202,7 @@ struct DhikrDetailView: View {
             lockStartTimestamp: date.timeIntervalSince1970,
             startCount: getCurrentCount(),
             sessionBaseCount: sessionCount,
-            tempoPerMinute: currentTempoPerMinute,
+            tempoPerMinute: activeTempoPerMinute,
             dailyGoal: currentGoal,
             stopsAtDailyGoal: false,
             trackingDateTimestamp: solarManager.currentTrackingDate.timeIntervalSince1970
@@ -1221,7 +1224,7 @@ struct DhikrDetailView: View {
         let nextText = TasbihLockCounter.formattedGoalCountdownText(
             currentCount: exact,
             dailyGoal: currentGoal,
-            tempoPerMinute: currentTempoPerMinute,
+            tempoPerMinute: activeTempoPerMinute,
             language: effectiveLanguage
         )
         if inAppGoalCountdownText != nextText {
@@ -1387,7 +1390,10 @@ struct DhikrDetailView: View {
                     if settings.tasbihBeadClickEnabled {
                         TasbihBeadClickPlayer.shared.playClick()
                     }
-                    if settings.tasbihVibrationEnabled {
+                    if settings.tasbihVibrationEnabled && TasbihLockCounter.shouldTriggerLockedVibration(
+                        forCount: cappedTarget,
+                        stepInterval: lockedVibrationStepInterval
+                    ) {
                         #if os(iOS) && !SKIP
                         VibrationHelper.triggerCountHaptic(
                             strength: settings.tasbihVibrationStrength,
@@ -1437,7 +1443,11 @@ struct DhikrDetailView: View {
             TasbihBeadClickPlayer.shared.playClick()
         }
         
-        if settings.tasbihVibrationEnabled {
+        let shouldVibrateStep = !isLockedWithBeadClick || TasbihLockCounter.shouldTriggerLockedVibration(
+            forCount: targetCount,
+            stepInterval: lockedVibrationStepInterval
+        )
+        if settings.tasbihVibrationEnabled && shouldVibrateStep {
             #if os(iOS) && !SKIP
             VibrationHelper.triggerCountHaptic(
                 strength: settings.tasbihVibrationStrength,
