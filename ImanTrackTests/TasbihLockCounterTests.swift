@@ -823,4 +823,365 @@ struct TasbihLockCounterTests {
         #expect(fallbackCatchUp.creditedToCurrentDay == 10)
         #expect(fallbackCatchUp.finalCurrentDayCount == 15)
     }
+
+    // MARK: - Tasbih-Sitzungs-Protokoll & Minus-Korrektur Tests
+
+    @Test @MainActor func minus100PercentDeductsOnlyLastSession() {
+        let record = DailyRecord()
+        let todayStr = record.dateString
+        let target = "type_istighfar"
+        let t0 = Date(timeIntervalSince1970: 1_700_000_000)
+
+        // Sitzung 1: +120, Sitzung 2: +50 -> Tageswert = 170
+        record.appendCompletedTasbihSession(
+            id: "s1",
+            targetIdentifier: target,
+            countedAmount: 120,
+            fieldCountBeforeAddition: 0,
+            startDate: t0,
+            endDate: t0.addingTimeInterval(60)
+        )
+        record.istighfarCount = 120
+
+        record.appendCompletedTasbihSession(
+            id: "s2",
+            targetIdentifier: target,
+            countedAmount: 50,
+            fieldCountBeforeAddition: 120,
+            startDate: t0.addingTimeInterval(120),
+            endDate: t0.addingTimeInterval(180)
+        )
+        record.istighfarCount = 170
+
+        let res = record.applyTasbihMinusDiscount(
+            percent: 100,
+            targetIdentifier: target,
+            currentIslamicDateString: todayStr
+        )
+        #expect(res?.sessionId == "s2")
+        #expect(res?.deductedAmount == 50)
+        #expect(res?.remainingInSession == 0)
+        #expect(record.istighfarCount == 120)
+        #expect(record.tasbihSession(withId: "s1")?.remainingAmount == 120)
+        #expect(record.tasbihSession(withId: "s2")?.remainingAmount == 0)
+    }
+
+    @Test @MainActor func minusSkipsZeroOrOneRemainingSessionAndTargetsPreviousSession() {
+        let record = DailyRecord()
+        let todayStr = record.dateString
+        let target = "type_istighfar"
+        let t0 = Date(timeIntervalSince1970: 1_700_000_000)
+
+        // S1: 80 verbleibend, S2: 1 verbleibend (gezählt 5, abgezogen 4), S3: 0 verbleibend (gezählt 20, abgezogen 20), S4: 1 gezählt
+        record.setTasbihSessions([
+            TasbihSessionEntry(id: "s1", targetIdentifier: target, startDate: t0, endDate: t0, countedAmount: 80, deductedAmount: 0),
+            TasbihSessionEntry(id: "s2", targetIdentifier: target, startDate: t0, endDate: t0, countedAmount: 5, deductedAmount: 4),
+            TasbihSessionEntry(id: "s3", targetIdentifier: target, startDate: t0, endDate: t0, countedAmount: 20, deductedAmount: 20),
+            TasbihSessionEntry(id: "s4", targetIdentifier: target, startDate: t0, endDate: t0, countedAmount: 1, deductedAmount: 0)
+        ])
+        record.istighfarCount = 82
+
+        // S4 (1), S3 (0) und S2 (1) müssen übersprungen werden -> S1 (80) wird getroffen
+        let res = record.applyTasbihMinusDiscount(
+            percent: 50,
+            targetIdentifier: target,
+            currentIslamicDateString: todayStr
+        )
+        #expect(res?.sessionId == "s1")
+        #expect(res?.deductedAmount == 40)
+        #expect(record.istighfarCount == 42)
+        #expect(record.tasbihSession(withId: "s2")?.remainingAmount == 1)
+        #expect(record.tasbihSession(withId: "s4")?.remainingAmount == 1)
+
+        // Sind alle Sitzungen bei <= 1, darf nichts abgezogen werden
+        _ = record.applyTasbihMinusDiscount(percent: 100, targetIdentifier: target, currentIslamicDateString: todayStr)
+        #expect(record.istighfarCount == 2)
+        let noneLeft = record.applyTasbihMinusDiscount(
+            percent: 10,
+            targetIdentifier: target,
+            currentIslamicDateString: todayStr
+        )
+        #expect(noneLeft == nil)
+        #expect(record.istighfarCount == 2)
+    }
+
+    @Test @MainActor func multipleMinusStepsWorkBackwardsSessionBySession() {
+        let record = DailyRecord()
+        let todayStr = record.dateString
+        let target = "type_salawat"
+        let t0 = Date(timeIntervalSince1970: 1_700_000_000)
+
+        record.appendCompletedTasbihSession(id: "s1", targetIdentifier: target, countedAmount: 100, fieldCountBeforeAddition: 0, startDate: t0, endDate: t0)
+        record.salawatCount = 100
+        record.appendCompletedTasbihSession(id: "s2", targetIdentifier: target, countedAmount: 20, fieldCountBeforeAddition: 100, startDate: t0, endDate: t0)
+        record.salawatCount = 120
+
+        // 1. -50 % auf S2 (20 -> -10, Rest 10, Gesamt 110)
+        let r1 = record.applyTasbihMinusDiscount(percent: 50, targetIdentifier: target, currentIslamicDateString: todayStr)
+        #expect(r1?.sessionId == "s2")
+        #expect(r1?.deductedAmount == 10)
+        #expect(record.salawatCount == 110)
+
+        // 2. -100 % auf S2 (Rest 10 -> -10, Rest 0, Gesamt 100)
+        let r2 = record.applyTasbihMinusDiscount(percent: 100, targetIdentifier: target, currentIslamicDateString: todayStr)
+        #expect(r2?.sessionId == "s2")
+        #expect(r2?.deductedAmount == 10)
+        #expect(record.salawatCount == 100)
+
+        // 3. -30 % geht rückwärts weiter auf S1 (100 -> -30, Rest 70, Gesamt 70)
+        let r3 = record.applyTasbihMinusDiscount(percent: 30, targetIdentifier: target, currentIslamicDateString: todayStr)
+        #expect(r3?.sessionId == "s1")
+        #expect(r3?.deductedAmount == 30)
+        #expect(record.salawatCount == 70)
+
+        // 4. -100 % auf S1 (Rest 70 -> -70, Rest 0, Gesamt 0)
+        let r4 = record.applyTasbihMinusDiscount(percent: 100, targetIdentifier: target, currentIslamicDateString: todayStr)
+        #expect(r4?.sessionId == "s1")
+        #expect(r4?.deductedAmount == 70)
+        #expect(record.salawatCount == 0)
+
+        // 5. Kein weiteres Minus mehr möglich
+        #expect(record.eligibleTasbihSessionForMinus(targetIdentifier: target, currentIslamicDateString: todayStr) == nil)
+        #expect(record.applyTasbihMinusDiscount(percent: 10, targetIdentifier: target, currentIslamicDateString: todayStr) == nil)
+    }
+
+    @Test @MainActor func minusPercentageRoundingAndMinimumOne() {
+        // Auf ganze Zahl gerundet, mindestens 1 (und für remaining <= 1 gesperrt -> 0)
+        #expect(TasbihSessionEntry.calculateDiscountDeduction(remainingAmount: 25, percent: 10) == 3)  // 2.5 -> 3
+        #expect(TasbihSessionEntry.calculateDiscountDeduction(remainingAmount: 24, percent: 10) == 2)  // 2.4 -> 2
+        #expect(TasbihSessionEntry.calculateDiscountDeduction(remainingAmount: 15, percent: 30) == 5)  // 4.5 -> 5
+        #expect(TasbihSessionEntry.calculateDiscountDeduction(remainingAmount: 3, percent: 10) == 1)   // 0.3 -> min 1
+        #expect(TasbihSessionEntry.calculateDiscountDeduction(remainingAmount: 2, percent: 10) == 1)   // 0.2 -> min 1 (Rest wird 1)
+        #expect(TasbihSessionEntry.calculateDiscountDeduction(remainingAmount: 2, percent: 100) == 2)  // 100 % von 2 -> 2 (Rest wird 0)
+        #expect(TasbihSessionEntry.calculateDiscountDeduction(remainingAmount: 1, percent: 100) == 0)  // 1 wird übersprungen
+        #expect(TasbihSessionEntry.calculateDiscountDeduction(remainingAmount: 0, percent: 50) == 0)
+    }
+
+    @Test @MainActor func minusLeavesOtherDhikrsAdhkarCreditsAndOtherLockSessionsUntouched() {
+        let record = DailyRecord()
+        let todayStr = record.dateString
+        let t0 = Date(timeIntervalSince1970: 1_700_000_000)
+
+        // Adhkar-Gutschriften (Morgen-Adhkar) -> sind KEINE Sitzungen und dürfen durch Minus nicht abgezogen werden
+        record.markAllAdhkarCompleted(type: .morning)
+        let adhkarIstighfar = record.istighfarCount
+        #expect(adhkarIstighfar > 0)
+        #expect(record.eligibleTasbihSessionForMinus(targetIdentifier: "type_istighfar", currentIslamicDateString: todayStr) == nil)
+        #expect(record.applyTasbihMinusDiscount(percent: 100, targetIdentifier: "type_istighfar", currentIslamicDateString: todayStr) == nil)
+        #expect(record.istighfarCount == adhkarIstighfar)
+
+        // Verschiedene Dhikrs anlegen: Salawat (60), Custom (40), SubhanAllah (90 + 30)
+        record.appendCompletedTasbihSession(id: "sal1", targetIdentifier: "type_salawat", countedAmount: 60, fieldCountBeforeAddition: record.salawatCount, startDate: t0, endDate: t0)
+        record.salawatCount += 60
+        let expectedSalawat = record.salawatCount
+
+        record.appendCompletedTasbihSession(id: "cust1", targetIdentifier: "custom_abc", countedAmount: 40, fieldCountBeforeAddition: 0, startDate: t0, endDate: t0)
+        record.setCustomTasbihCount(for: "custom_abc", count: 40)
+
+        record.appendCompletedTasbihSession(id: "sub1", targetIdentifier: "type_subhanAllah", countedAmount: 90, fieldCountBeforeAddition: record.subhanAllahCount, startDate: t0, endDate: t0)
+        record.subhanAllahCount += 90
+        record.appendCompletedTasbihSession(id: "sub_lock", targetIdentifier: "type_subhanAllah", countedAmount: 30, fieldCountBeforeAddition: record.subhanAllahCount, startDate: t0, endDate: t0)
+        record.subhanAllahCount += 30
+
+        // Sperr-Korrekturdialog (specificSessionId = "sub_lock") wirkt ausschließlich auf diese eine Sitzung
+        let lockRes = record.applyTasbihMinusDiscount(
+            percent: 100,
+            targetIdentifier: "type_subhanAllah",
+            specificSessionId: "sub_lock",
+            currentIslamicDateString: todayStr
+        )
+        #expect(lockRes?.deductedAmount == 30)
+        // Zweiter Aufruf mit derselben specificSessionId darf NICHT auf "sub1" übergreifen!
+        #expect(
+            record.applyTasbihMinusDiscount(
+                percent: 50,
+                targetIdentifier: "type_subhanAllah",
+                specificSessionId: "sub_lock",
+                currentIslamicDateString: todayStr
+            ) == nil
+        )
+        #expect(record.tasbihSession(withId: "sub1")?.remainingAmount == 90)
+
+        // Andere Dhikrs (Salawat, Custom, Adhkar-Istighfar, Alhamdulillah) bleiben 100 % unberührt
+        #expect(record.salawatCount == expectedSalawat)
+        #expect(record.getCustomTasbihCount(for: "custom_abc") == 40)
+        #expect(record.istighfarCount == adhkarIstighfar)
+    }
+
+    @Test @MainActor func minusNeverModifiesPreviousIslamicDays() {
+        let yesterdayDate = Date(timeIntervalSince1970: 1_700_000_000)
+        let todayDate = yesterdayDate.addingTimeInterval(86_400)
+
+        let yesterdayRecord = DailyRecord(date: yesterdayDate)
+        yesterdayRecord.dateString = "2026-11-27"
+        yesterdayRecord.appendCompletedTasbihSession(
+            id: "y1",
+            targetIdentifier: "type_istighfar",
+            countedAmount: 200,
+            fieldCountBeforeAddition: 0,
+            startDate: yesterdayDate,
+            endDate: yesterdayDate
+        )
+        yesterdayRecord.istighfarCount = 200
+
+        let todayRecord = DailyRecord(date: todayDate)
+        todayRecord.dateString = "2026-11-28"
+        todayRecord.appendCompletedTasbihSession(
+            id: "t1",
+            targetIdentifier: "type_istighfar",
+            countedAmount: 30,
+            fieldCountBeforeAddition: 0,
+            startDate: todayDate,
+            endDate: todayDate
+        )
+        todayRecord.istighfarCount = 30
+
+        // Versuch, auf dem Vortag abzuziehen -> strikt blockiert
+        #expect(yesterdayRecord.eligibleTasbihSessionForMinus(targetIdentifier: "type_istighfar", currentIslamicDateString: "2026-11-28") == nil)
+        let blocked = yesterdayRecord.applyTasbihMinusDiscount(
+            percent: 100,
+            targetIdentifier: "type_istighfar",
+            currentIslamicDateString: "2026-11-28"
+        )
+        #expect(blocked == nil)
+        #expect(yesterdayRecord.istighfarCount == 200)
+        #expect(yesterdayRecord.tasbihSession(withId: "y1")?.remainingAmount == 200)
+
+        // Heute komplett abziehen -> Vortag bleibt ebenfalls unberührt
+        _ = todayRecord.applyTasbihMinusDiscount(percent: 100, targetIdentifier: "type_istighfar", currentIslamicDateString: "2026-11-28")
+        #expect(todayRecord.istighfarCount == 0)
+        #expect(yesterdayRecord.istighfarCount == 200)
+    }
+
+    @Test @MainActor func migrationOfLegacyDataAndUpdateDayUnloggedCountComesAfterNewSessions() throws {
+        // 1. Echte On-Disk-SQLite-Migration prüfen: bestehende SQLite-Tabelle OHNE ZTASBIHSESSIONSJSON-Spalte öffnen
+        let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("ImanTrackMigrationTest_\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let storeURL = tempDir.appendingPathComponent("LegacyStore.sqlite")
+        do {
+            let v1Schema = Schema(versionedSchema: LegacyPreSessionsSchemaV1.self)
+            let v1Config = ModelConfiguration(schema: v1Schema, url: storeURL)
+            let v1Container = try ModelContainer(for: v1Schema, configurations: [v1Config])
+            let v1Ctx = v1Container.mainContext
+            let legacyRecord = LegacyPreSessionsSchemaV1.DailyRecord(
+                dateString: "2026-11-28",
+                date: Date(timeIntervalSince1970: 1_700_000_000),
+                istighfarCount: 300,
+                salawatCount: 150,
+                quranPagesRead: 7
+            )
+            v1Ctx.insert(legacyRecord)
+            try v1Ctx.save()
+        }
+
+        // Erneut öffnen und prüfen: kein Datenverlust + Update-Tag-Reihenfolge (erst neue Sitzungen, danach die alte 300er-Zählung)
+        let v2Schema = Schema([DailyRecord.self])
+        let reopenConfig = ModelConfiguration(schema: v2Schema, url: storeURL)
+        let reopenedContainer = try ModelContainer(for: v2Schema, configurations: [reopenConfig])
+        let reopenedCtx = reopenedContainer.mainContext
+        let fetched = try reopenedCtx.fetch(FetchDescriptor<DailyRecord>())
+        #expect(fetched.count == 1)
+
+        let record = try #require(fetched.first)
+        #expect(record.istighfarCount == 300)
+        #expect(record.salawatCount == 150)
+        #expect(record.quranPagesRead == 7)
+        #expect(record.tasbihSessionsJSON == "[]")
+
+        let t0 = Date(timeIntervalSince1970: 1_700_000_000)
+        // Zwei neue Sitzungen am Update-Tag nach dem Update: +40 und +20 -> Tagesgesamtwert = 360
+        record.appendCompletedTasbihSession(
+            id: "new1",
+            targetIdentifier: "type_istighfar",
+            countedAmount: 40,
+            fieldCountBeforeAddition: 300,
+            startDate: t0,
+            endDate: t0.addingTimeInterval(30)
+        )
+        record.istighfarCount = 340
+
+        record.appendCompletedTasbihSession(
+            id: "new2",
+            targetIdentifier: "type_istighfar",
+            countedAmount: 20,
+            fieldCountBeforeAddition: 340,
+            startDate: t0.addingTimeInterval(60),
+            endDate: t0.addingTimeInterval(90)
+        )
+        record.istighfarCount = 360
+
+        // 1. Minus -100 % trifft zuerst die neueste Sitzung (new2: 20) -> 340
+        let m1 = record.applyTasbihMinusDiscount(percent: 100, targetIdentifier: "type_istighfar", currentIslamicDateString: "2026-11-28")
+        #expect(m1?.sessionId == "new2")
+        #expect(m1?.deductedAmount == 20)
+        #expect(record.istighfarCount == 340)
+
+        // 2. Minus -100 % trifft als Nächstes new1 (40) -> 300
+        let m2 = record.applyTasbihMinusDiscount(percent: 100, targetIdentifier: "type_istighfar", currentIslamicDateString: "2026-11-28")
+        #expect(m2?.sessionId == "new1")
+        #expect(m2?.deductedAmount == 40)
+        #expect(record.istighfarCount == 300)
+
+        // 3. Erst NACH allen neuen Sitzungen kommt die bisherige nicht protokollierte Tageszählung (300) dran: -50 % -> -150 -> 150
+        let m3 = record.applyTasbihMinusDiscount(percent: 50, targetIdentifier: "type_istighfar", currentIslamicDateString: "2026-11-28")
+        #expect(m3?.sessionId == "legacy_type_istighfar")
+        #expect(m3?.deductedAmount == 150)
+        #expect(record.istighfarCount == 150)
+    }
+}
+
+/// Vorheriges Datenbankschema OHNE `tasbihSessionsJSON` zur echten On-Disk-SQLite-Migrationsprüfung.
+private enum LegacyPreSessionsSchemaV1: VersionedSchema {
+    static var versionIdentifier = Schema.Version(1, 0, 0)
+    static var models: [any PersistentModel.Type] { [DailyRecord.self] }
+
+    @Model
+    final class DailyRecord {
+        @Attribute(.unique) var dateString: String
+        var date: Date
+        var isFajrPrayed: Bool = false
+        var fajrPrayerStatus: String = "none"
+        var quranPagesRead: Int = 0
+        var quranVersesRead: Int = 0
+        var morgenAdhkarDone: Bool = false
+        var morgenAdhkarTime: Date? = nil
+        var abendAdhkarDone: Bool = false
+        var abendAdhkarTime: Date? = nil
+        var schlafAdhkarDone: Bool = false
+        var schlafAdhkarTime: Date? = nil
+        var surahAlKahfDone: Bool = false
+        var surahAlKahfTime: Date? = nil
+        var surahBaqarahDone: Bool = false
+        var surahBaqarahTime: Date? = nil
+        var surahBaqarahProgress: Int = 0
+        var istighfarCount: Int = 0
+        var istighfarMediumCount: Int = 0
+        var istighfarSayyidCount: Int = 0
+        var salawatCount: Int = 0
+        var salawatCombinedCount: Int = 0
+        var salawatIbrahimiyahCount: Int = 0
+        var subhanAllahCount: Int = 0
+        var alhamdulillahCount: Int = 0
+        var allahuAkbarCount: Int = 0
+        var laIlahaIllallahCount: Int = 0
+        var adhkarProgressJSON: String = "{}"
+        var customTasbihCountsJSON: String = "{}"
+        var adhkarSnapshotsJSON: String = "{}"
+
+        init(
+            dateString: String,
+            date: Date,
+            istighfarCount: Int,
+            salawatCount: Int,
+            quranPagesRead: Int
+        ) {
+            self.dateString = dateString
+            self.date = date
+            self.istighfarCount = istighfarCount
+            self.salawatCount = salawatCount
+            self.quranPagesRead = quranPagesRead
+        }
+    }
 }

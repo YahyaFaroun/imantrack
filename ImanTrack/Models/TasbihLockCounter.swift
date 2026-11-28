@@ -291,12 +291,15 @@ struct TasbihPersistedLockSession: Codable, Equatable {
     let dailyGoal: Int
     let stopsAtDailyGoal: Bool
     let trackingDateTimestamp: TimeInterval
+    var sessionId: String? = nil
+    var sessionStartTimestamp: TimeInterval? = nil
 }
 
 struct TasbihPendingLockConfirmation: Codable, Equatable {
     let targetIdentifier: String
     let creditedCount: Int
     let targetTrackingDateTimestamp: TimeInterval?
+    var sessionId: String? = nil
 }
 
 @MainActor
@@ -410,6 +413,8 @@ enum TasbihLockSessionStore {
         )
 
         let allRecords = (try? modelContext.fetch(FetchDescriptor<DailyRecord>())) ?? []
+        let resolvedSessionId = session.sessionId ?? UUID().uuidString
+        let resolvedSessionStart = session.sessionStartTimestamp.map { Date(timeIntervalSince1970: $0) } ?? lockStart
 
         if result.crossedMaghrib {
             if result.creditedToPreviousDay > 0 {
@@ -418,25 +423,33 @@ enum TasbihLockSessionStore {
                 let alreadyOnOld = readCount(targetIdentifier: session.targetIdentifier, from: oldRecord)
                 let remainingDelta = max(0, expectedOldFinal - alreadyOnOld)
                 if remainingDelta > 0 {
+                    oldRecord.recordTasbihSessionProgress(
+                        sessionId: resolvedSessionId,
+                        targetIdentifier: session.targetIdentifier,
+                        addedDelta: remainingDelta,
+                        fieldCountBeforeDelta: alreadyOnOld,
+                        startDate: resolvedSessionStart,
+                        endDate: maghribBoundary ?? now
+                    )
                     applyCountDelta(remainingDelta, targetIdentifier: session.targetIdentifier, to: oldRecord)
                     try? modelContext.save()
                 }
             }
-            if result.shouldShowConfirmationDialog {
-                savePendingConfirmation(
-                    TasbihPendingLockConfirmation(
-                        targetIdentifier: session.targetIdentifier,
-                        creditedCount: result.creditedToPreviousDay,
-                        targetTrackingDateTimestamp: prevTrackingDate.timeIntervalSince1970
-                    )
-                )
-            }
+            // Vergangene Tage nie ändern: nach Maghrib-Übergang keinen Minus-Korrekturdialog für den Vortag öffnen.
         } else {
             if result.creditedToCurrentDay > 0 {
                 let record = DailyRecord.current(in: modelContext, allRecords: allRecords, date: solarManager.currentTrackingDate)
                 let alreadyOnCurrent = readCount(targetIdentifier: session.targetIdentifier, from: record)
                 let remainingDelta = max(0, result.finalCurrentDayCount - alreadyOnCurrent)
                 if remainingDelta > 0 {
+                    record.recordTasbihSessionProgress(
+                        sessionId: resolvedSessionId,
+                        targetIdentifier: session.targetIdentifier,
+                        addedDelta: remainingDelta,
+                        fieldCountBeforeDelta: alreadyOnCurrent,
+                        startDate: resolvedSessionStart,
+                        endDate: lockStart.addingTimeInterval(result.effectiveCountedSeconds)
+                    )
                     applyCountDelta(remainingDelta, targetIdentifier: session.targetIdentifier, to: record)
                     try? modelContext.save()
                 }
@@ -449,7 +462,8 @@ enum TasbihLockSessionStore {
                     TasbihPendingLockConfirmation(
                         targetIdentifier: session.targetIdentifier,
                         creditedCount: result.creditedToCurrentDay,
-                        targetTrackingDateTimestamp: nil
+                        targetTrackingDateTimestamp: nil,
+                        sessionId: resolvedSessionId
                     )
                 )
             }
