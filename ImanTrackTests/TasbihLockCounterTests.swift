@@ -1130,6 +1130,100 @@ struct TasbihLockCounterTests {
         #expect(m3?.deductedAmount == 150)
         #expect(record.istighfarCount == 150)
     }
+
+    @Test @MainActor func manualTapCountingGroups30TapsAndStartsNewSessionOn60sLeaveVariantSwitchOrMinus() {
+        let record = DailyRecord()
+        let todayStr = record.dateString
+        let target = "type_istighfar"
+        let t0 = Date(timeIntervalSince1970: 1_700_000_000)
+
+        // Vorherige Sitzung am selben Tag: +100
+        record.appendCompletedTasbihSession(
+            id: "earlier_100",
+            targetIdentifier: target,
+            countedAmount: 100,
+            fieldCountBeforeAddition: 0,
+            startDate: t0,
+            endDate: t0
+        )
+        record.istighfarCount = 100
+
+        // 1. Kernfall: 30 Antipp-Zählungen am Stück -> bilden EINE Sitzung; dann -100 % -> genau diese 30 weg
+        var tracker = TasbihManualTapSessionTracker()
+        var tapSessionId: String? = nil
+        for step in 0..<30 {
+            let sid = tracker.recordTap(
+                on: record,
+                targetIdentifier: target,
+                variantScopeKey: "type_istighfar#0",
+                at: t0.addingTimeInterval(Double(step) * 0.8)
+            )
+            if step == 0 {
+                tapSessionId = sid
+            } else {
+                #expect(sid == tapSessionId)
+            }
+        }
+
+        #expect(record.istighfarCount == 130)
+        #expect(record.getTasbihSessions().count == 2)
+        #expect(record.tasbihSession(withId: tapSessionId ?? "")?.countedAmount == 30)
+
+        let minusRes = record.applyTasbihMinusDiscount(
+            percent: 100,
+            targetIdentifier: target,
+            currentIslamicDateString: todayStr
+        )
+        tracker.reset() // wie saveSession()
+        #expect(minusRes?.sessionId == tapSessionId)
+        #expect(minusRes?.deductedAmount == 30)
+        #expect(record.istighfarCount == 100) // Vorherige 100 bleiben exakt erhalten!
+
+        // 2. Nach angewendetem Minus beginnt beim nächsten Tippen eine neue Sitzung
+        let afterMinusTime = t0.addingTimeInterval(30)
+        let postMinusId = tracker.recordTap(on: record, targetIdentifier: target, variantScopeKey: "type_istighfar#0", at: afterMinusTime)
+        _ = tracker.recordTap(on: record, targetIdentifier: target, variantScopeKey: "type_istighfar#0", at: afterMinusTime.addingTimeInterval(1))
+        #expect(postMinusId != tapSessionId)
+        #expect(record.tasbihSession(withId: postMinusId ?? "")?.countedAmount == 2)
+
+        // 3. Nach < 60 s (59.9 s) gleiche Sitzung, ab >= 60.0 s neue Sitzung
+        let stillSameId = tracker.recordTap(
+            on: record,
+            targetIdentifier: target,
+            variantScopeKey: "type_istighfar#0",
+            at: afterMinusTime.addingTimeInterval(1.0 + 59.9)
+        )
+        #expect(stillSameId == postMinusId)
+        #expect(record.tasbihSession(withId: postMinusId ?? "")?.countedAmount == 3)
+
+        let after60sTime = afterMinusTime.addingTimeInterval(1.0 + 59.9 + 60.0)
+        let afterTimeoutId = tracker.recordTap(
+            on: record,
+            targetIdentifier: target,
+            variantScopeKey: "type_istighfar#0",
+            at: after60sTime
+        )
+        #expect(afterTimeoutId != postMinusId)
+
+        // 4. Varianten-Wechsel (#0 -> #4) startet neue Sitzung
+        let afterVariantSwitchId = tracker.recordTap(
+            on: record,
+            targetIdentifier: target,
+            variantScopeKey: "type_istighfar#4",
+            at: after60sTime.addingTimeInterval(2)
+        )
+        #expect(afterVariantSwitchId != afterTimeoutId)
+
+        // 5. Ansicht verlassen (reset) startet neue Sitzung
+        tracker.reset()
+        let afterLeaveViewId = tracker.recordTap(
+            on: record,
+            targetIdentifier: target,
+            variantScopeKey: "type_istighfar#4",
+            at: after60sTime.addingTimeInterval(4)
+        )
+        #expect(afterLeaveViewId != afterVariantSwitchId)
+    }
 }
 
 /// Vorheriges Datenbankschema OHNE `tasbihSessionsJSON` zur echten On-Disk-SQLite-Migrationsprüfung.

@@ -52,6 +52,7 @@ struct DhikrDetailView: View {
     @State var showInfoSheet = false
     @State private var speedUpdateToken = 0
     @State private var lockController = TasbihLockController()
+    @State private var manualTapTracker = TasbihManualTapSessionTracker()
     @State private var liveActivityThrottler = TasbihLiveActivityUpdateThrottler(minimumInterval: 1.0)
     @State private var lockedBeadActiveSession: TasbihPersistedLockSession? = nil
     @State private var activeSessionId: String? = nil
@@ -550,6 +551,7 @@ struct DhikrDetailView: View {
                     if counterState == .running {
                         reanchorRunningTimer()
                     }
+                    manualTapTracker.reset()
                 }
 
                 // Freier Bereich oberhalb des Zählkreises (symmetrisch zum unteren Bereich)
@@ -945,6 +947,7 @@ struct DhikrDetailView: View {
         }
         .onDisappear {
             updateProximityMonitoring(forceDisable: true)
+            manualTapTracker.reset()
             if scenePhase == .active {
                 if counterState == .running {
                     tickForegroundTimeBasedCounter(at: Date())
@@ -1000,6 +1003,7 @@ struct DhikrDetailView: View {
             }
         }
         .onChange(of: settings.tasbihAutoCount) { _, isAuto in
+            manualTapTracker.reset()
             if !isAuto && counterState == .running {
                 tickForegroundTimeBasedCounter(at: Date())
                 try? modelContext.save()
@@ -1061,6 +1065,7 @@ struct DhikrDetailView: View {
         sessionCount = 0
         activeSessionId = nil
         activeSessionStartDate = nil
+        manualTapTracker.reset()
         lockConfirmationCreditedCount = nil
         lockConfirmationSessionId = nil
         withAnimation(.easeInOut(duration: 0.3)) {
@@ -1993,11 +1998,6 @@ struct DhikrDetailView: View {
             try? modelContext.save()
             counterState = .paused
             pauseTimer()
-        } else {
-            // Manuelle Tipp-Sitzung abschließen, bevor Minus ausgewertet wird
-            activeSessionId = nil
-            activeSessionStartDate = nil
-            sessionCount = 0
         }
         lockConfirmationCreditedCount = nil
         lockConfirmationSessionId = nil
@@ -2033,6 +2033,7 @@ struct DhikrDetailView: View {
         sessionCount = 0
         activeSessionId = nil
         activeSessionStartDate = nil
+        manualTapTracker.reset()
         lockConfirmationCreditedCount = nil
         lockConfirmationSessionId = nil
         
@@ -2074,6 +2075,7 @@ struct DhikrDetailView: View {
         sessionCount = 0
         activeSessionId = nil
         activeSessionStartDate = nil
+        manualTapTracker.reset()
         try? modelContext.save()
     }
     
@@ -2122,6 +2124,7 @@ struct DhikrDetailView: View {
             activeSessionStartDate = nil
             sessionCount = 0
         }
+        manualTapTracker.reset()
         let safeAmount = min(max(1, amount), 5_000)
         let record = todayRecord
         let previousFieldCount = getCurrentCount()
@@ -2154,31 +2157,13 @@ struct DhikrDetailView: View {
             #endif
         }
         
-        let previousFieldCount = getCurrentCount()
-        let updatedTotal = min(previousFieldCount + 1, 500_000)
-        let actualAdded = max(0, updatedTotal - previousFieldCount)
-        if actualAdded > 0 {
-            let sid: String
-            if let existing = activeSessionId {
-                sid = existing
-            } else {
-                let generated = UUID().uuidString
-                activeSessionId = generated
-                activeSessionStartDate = now
-                sid = generated
-            }
-            record.recordTasbihSessionProgress(
-                sessionId: sid,
-                targetIdentifier: currentTargetIdentifier,
-                addedDelta: actualAdded,
-                fieldCountBeforeDelta: previousFieldCount,
-                startDate: activeSessionStartDate ?? now,
-                endDate: now
-            )
-            setRecordCount(updatedTotal, on: record)
-        }
-        
-        sessionCount += actualAdded
+        let scopeKey = "\(currentTargetIdentifier)#\(selectedIndex)"
+        manualTapTracker.recordTap(
+            on: record,
+            targetIdentifier: currentTargetIdentifier,
+            variantScopeKey: scopeKey,
+            at: now
+        )
         
         triggerGreenFlash()
         

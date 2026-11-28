@@ -55,6 +55,85 @@ struct TasbihMinusResult: Equatable, Sendable {
     let updatedFieldTotal: Int
 }
 
+/// Bündelt aufeinanderfolgende manuelle Antipp-Zählungen (`tasbihAutoCount = false`) desselben Dhikrs/derselben Variante
+/// zu einer einzigen Sitzung. Eine neue Sitzung beginnt nach >= 60 s ohne Tippen, beim Verlassen der Ansicht,
+/// beim Wechsel des Dhikrs / der Variante, nach einer manuellen "+"-Eingabe oder sobald ein Minus angewendet wurde.
+struct TasbihManualTapSessionTracker: Equatable, Sendable {
+    nonisolated static let defaultInactivityTimeout: TimeInterval = 60.0
+
+    let inactivityTimeout: TimeInterval
+    private(set) var activeSessionId: String? = nil
+    private(set) var activeStartDate: Date? = nil
+    private(set) var lastTapDate: Date? = nil
+    private(set) var activeScopeKey: String? = nil
+
+    nonisolated init(inactivityTimeout: TimeInterval = defaultInactivityTimeout) {
+        self.inactivityTimeout = max(1.0, inactivityTimeout)
+    }
+
+    nonisolated mutating func reset() {
+        activeSessionId = nil
+        activeStartDate = nil
+        lastTapDate = nil
+        activeScopeKey = nil
+    }
+
+    @MainActor
+    @discardableResult
+    mutating func recordTap(
+        on record: DailyRecord,
+        targetIdentifier: String,
+        variantScopeKey: String? = nil,
+        at now: Date = Date()
+    ) -> String? {
+        let effectiveScope = variantScopeKey ?? targetIdentifier
+
+        let needsNewSession: Bool = {
+            guard let existingId = activeSessionId,
+                  let prevTap = lastTapDate,
+                  let prevScope = activeScopeKey else {
+                return true
+            }
+            if prevScope != effectiveScope {
+                return true
+            }
+            if now.timeIntervalSince(prevTap) >= inactivityTimeout {
+                return true
+            }
+            if let existingEntry = record.tasbihSession(withId: existingId), existingEntry.deductedAmount > 0 {
+                return true
+            }
+            return false
+        }()
+
+        if needsNewSession {
+            activeSessionId = UUID().uuidString
+            activeStartDate = now
+            activeScopeKey = effectiveScope
+        }
+
+        guard let sessionId = activeSessionId else { return nil }
+        let startDate = activeStartDate ?? now
+        lastTapDate = now
+
+        let previousFieldCount = record.getTasbihFieldCount(for: targetIdentifier)
+        let updatedTotal = min(previousFieldCount + 1, 500_000)
+        let actualAdded = max(0, updatedTotal - previousFieldCount)
+        guard actualAdded > 0 else { return nil }
+
+        record.recordTasbihSessionProgress(
+            sessionId: sessionId,
+            targetIdentifier: targetIdentifier,
+            addedDelta: actualAdded,
+            fieldCountBeforeDelta: previousFieldCount,
+            startDate: startDate,
+            endDate: now
+        )
+        record.setTasbihFieldCount(updatedTotal, for: targetIdentifier)
+        return sessionId
+    }
+}
+
 @Model
 final class DailyRecord {
     @Attribute(.unique) var dateString: String
