@@ -1224,6 +1224,37 @@ struct TasbihLockCounterTests {
         )
         #expect(afterLeaveViewId != afterVariantSwitchId)
     }
+
+    @Test("Adhkar-Auto-Counter nutzt exakt einen einheitlichen Faktor und legt das +25%-Mittel auf den Hasen")
+    func adhkarAutoCountIntervalUsesOriginalBaseValuesAndSingleFactor() {
+        var morningKursi = morgenAdhkar[0]     // Ayat al-Kursi (236 gesprochene Zeichen)
+        var laIlaha = morgenAdhkar[19]         // La ilaha illallah (74 gesprochene Zeichen)
+        var salawat = morgenAdhkar[24]         // Salawat (28 gesprochene Zeichen)
+        var sleepProtective = schlafAdhkar[0]  // 3 Schutzsuren (341 gesprochene Zeichen)
+        var sleepTasbih = schlafAdhkar[7]      // Schlaf-Tasbih (32 gesprochene Zeichen)
+
+        // 1. Alle Adhkar nutzen denselben einzigen Faktor (0.0806 s/Zeichen) – keine Sonderfaktoren bei La ilaha illallah oder Salawat
+        let charFactor = AdhkarItem.secondsPerArabicCharacter
+        #expect(abs(morningKursi.uniformNormalInterval - (236.0 * charFactor)) < 0.01) // ~19.02s
+        #expect(abs(laIlaha.uniformNormalInterval - (74.0 * charFactor)) < 0.01)       // ~5.96s (vorher 11.08s!)
+        #expect(abs(salawat.uniformNormalInterval - (28.0 * charFactor)) < 0.01)       // ~2.26s (vorher 1.75s!)
+        #expect(abs(sleepProtective.uniformNormalInterval - (341.0 * charFactor)) < 0.01)
+        #expect(abs(sleepTasbih.uniformNormalInterval - (32.0 * charFactor)) < 0.01)
+
+        // 2. Stufen-Zuordnung: Hase (2) bekommt das bisherige +25%-Mittel (0.80x), Mittel (1) = 1.00x, Schildkröte (0) = 1.20x
+        morningKursi.customSpeedStep = 2 // 🐇 Hase
+        #expect(abs(morningKursi.effectiveAutoCountInterval() - (morningKursi.uniformNormalInterval * 0.80)) < 0.01) // ~15.22s
+        morningKursi.customSpeedStep = 1 // Mittel
+        #expect(abs(morningKursi.effectiveAutoCountInterval() - morningKursi.uniformNormalInterval) < 0.01)          // ~19.02s
+        morningKursi.customSpeedStep = 0 // 🐢 Schildkröte
+        #expect(abs(morningKursi.effectiveAutoCountInterval() - (morningKursi.uniformNormalInterval * 1.20)) < 0.01) // ~22.83s
+
+        // Gleiches Verhältnis gilt identisch für La ilaha illallah und Salawat
+        laIlaha.customSpeedStep = 1
+        salawat.customSpeedStep = 1
+        let ratioPerChar = (laIlaha.effectiveAutoCountInterval() / 74.0) / (salawat.effectiveAutoCountInterval() / 28.0)
+        #expect(abs(ratioPerChar - 1.0) < 0.0001)
+    }
 }
 
 /// Vorheriges Datenbankschema OHNE `tasbihSessionsJSON` zur echten On-Disk-SQLite-Migrationsprüfung.

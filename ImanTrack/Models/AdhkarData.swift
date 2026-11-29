@@ -1,6 +1,25 @@
 import Foundation
 
 struct AdhkarItem: Identifiable {
+    /// Einheitlicher Basis-Zeitfaktor pro gesprochenem arabischem Zeichen (ohne Tashkeel/Harakat)
+    /// für die Stufe „Normal“ (Mittel). Es gibt keine individuellen Sonderfaktoren pro Dhikr.
+    static let secondsPerArabicCharacter: TimeInterval = 0.0806
+
+    /// Stufen-Multiplikatoren relativ zur Basisdauer („Normal“ = `1.00`):
+    /// - 🐢 Schildkröte (`0`): `1.20×` Basisdauer
+    /// - Mittel / Normal (`1`): `1.00×` Basisdauer
+    /// - 🐇 Hase / Schnell (`2`): `0.80×` Basisdauer (= das bisherige +25-%-Mitteltempo)
+    static let slowStepMultiplier: Double = 1.20
+    static let normalStepMultiplier: Double = 1.00
+    static let quickStepMultiplier: Double = 0.80
+
+    /// Optionaler globaler Zusatz-Boost in Prozent für alle drei Stufen (`0` = Standard).
+    static let autoCountSpeedBoostPercent: Double = 0
+
+    static var autoCountIntervalFactor: Double {
+        1.0 / max(0.1, 1.0 + (autoCountSpeedBoostPercent / 100.0))
+    }
+
     let id = UUID()
     let arabic: String
     let transliteration: String
@@ -14,8 +33,11 @@ struct AdhkarItem: Identifiable {
     let normalInterval: TimeInterval?
     let slowInterval: TimeInterval?
     var audioFileName: String? = nil
+    /// Optionaler tatsächlich gesprochener arabischer Text für die Zeitberechnung,
+    /// falls `arabic` im UI Abkürzungen (`...`) oder Zählhinweise wie `(ثلاثاً وثلاثين)` enthält.
+    let spokenArabicForTiming: String?
 
-    init(arabic: String, transliteration: String = "", german: String, english: String = "", count: Int, linkedTasbihCategory: TasbihCategory? = nil, isMandatory: Bool = true, customSpeedStep: Int = 1, quickInterval: TimeInterval? = nil, normalInterval: TimeInterval? = nil, slowInterval: TimeInterval? = nil, audioFileName: String? = nil) {
+    init(arabic: String, transliteration: String = "", german: String, english: String = "", count: Int, linkedTasbihCategory: TasbihCategory? = nil, isMandatory: Bool = true, customSpeedStep: Int = 1, quickInterval: TimeInterval? = nil, normalInterval: TimeInterval? = nil, slowInterval: TimeInterval? = nil, audioFileName: String? = nil, spokenArabicForTiming: String? = nil) {
         self.arabic = arabic
         self.transliteration = transliteration
         self.german = german
@@ -28,10 +50,35 @@ struct AdhkarItem: Identifiable {
         self.normalInterval = normalInterval
         self.slowInterval = slowInterval
         self.audioFileName = audioFileName
+        self.spokenArabicForTiming = spokenArabicForTiming
+    }
+
+    /// Einheitliche Basisdauer (Stufe „Normal“) rein aus Zeichenanzahl × `secondsPerArabicCharacter`.
+    var uniformNormalInterval: TimeInterval {
+        let sourceText = spokenArabicForTiming ?? arabic
+        let cleanedText = sourceText.filter { char in
+            guard let scalar = char.unicodeScalars.first else { return true }
+            let val = scalar.value
+            let isTashkeel = (val >= 0x064B && val <= 0x065F) || val == 0x0670
+            return !isTashkeel
+        }
+        return max(1.2, Double(cleanedText.count) * Self.secondsPerArabicCharacter)
+    }
+
+    func effectiveAutoCountInterval(factor: Double = AdhkarItem.autoCountIntervalFactor) -> TimeInterval {
+        let normalVal = uniformNormalInterval
+        let stepMultiplier: Double
+        switch customSpeedStep {
+        case 0: stepMultiplier = Self.slowStepMultiplier
+        case 1: stepMultiplier = Self.normalStepMultiplier
+        case 2: stepMultiplier = Self.quickStepMultiplier
+        default: stepMultiplier = Self.normalStepMultiplier
+        }
+        return normalVal * stepMultiplier * max(0.05, factor)
     }
 
     var defaultBpm: Int {
-        let normal = normalInterval ?? 2.0
+        let normal = uniformNormalInterval * max(0.05, Self.autoCountIntervalFactor)
         let bpm = Int(round(60.0 / normal))
         return max(40, bpm)
     }
@@ -40,16 +87,7 @@ struct AdhkarItem: Identifiable {
         if customSpeedStep > 2 {
             return max(40, customSpeedStep)
         }
-        let slowVal = slowInterval ?? ((normalInterval ?? 2.0) * 1.184)
-        let normalVal = normalInterval ?? 2.0
-        let quickVal = quickInterval ?? ((normalInterval ?? 2.0) * 0.816)
-        let sec: TimeInterval
-        switch customSpeedStep {
-        case 0: sec = slowVal
-        case 1: sec = normalVal
-        case 2: sec = quickVal
-        default: sec = normalVal
-        }
+        let sec = effectiveAutoCountInterval()
         let bpm = Int(round(60.0 / sec))
         return max(40, bpm)
     }
@@ -63,7 +101,7 @@ let morgenAdhkar: [AdhkarItem] = [
         german: "Allah – es gibt keinen Gott außer Ihm, dem Lebendigen und Beständigen. Ihn überkommt weder Schlummer noch Schlaf. Ihm gehört, was in den Himmeln und was auf der Erde ist. Wer ist es, der bei Ihm Fürsprache einlegen könnte außer mit Seiner Erlaubnis? Er weiß, was vor ihnen und was hinter ihnen liegt; sie aber begreifen nichts von Seinem Wissen, es sei denn das, was Er will. Sein Thronschemel umfasst die Himmel und die Erde, und ihre Bewahrung beschwert Ihn nicht. Und Er ist der Erhabene, der Allgewaltige.",
         english: "Allah! There is no deity except Him, the Ever-Living, the Sustainer of all existence. Neither drowsiness overtakes Him nor sleep. To Him belongs whatever is in the heavens and whatever is on the earth. Who is it that can intercede with Him except by His permission? He knows what is presently before them and what will be after them, and they encompass not a thing of His knowledge except for what He wills. His Kursi extends over the heavens and the earth, and their preservation tires Him not. And He is the Most High, the Most Great.",
         count: 1,
-        quickInterval: 12.42, normalInterval: 15.22, slowInterval: 18.02,
+        quickInterval: 15.52, normalInterval: 19.02, slowInterval: 22.52,
         audioFileName: "quran_ayat_kursi"),
     // 2. Sure Al-Ikhlas
     AdhkarItem(
@@ -72,7 +110,7 @@ let morgenAdhkar: [AdhkarItem] = [
         german: "Im Namen Allahs, des Allerbarmers, des Barmherzigen. Sprich: Er ist Allah, ein Einziger, Allah, der Überlegene. Er hat nicht gezeugt und ist nicht gezeugt worden, und niemand ist Ihm jemals gleich.",
         english: "In the Name of Allah, the Most Gracious, the Most Merciful. Say: He is Allah, (who is) One, Allah, the Eternal Refuge. He neither begets nor is born, nor is there to Him any equivalent.",
         count: 3,
-        quickInterval: 4.63, normalInterval: 5.67, slowInterval: 6.71,
+        quickInterval: 5.79, normalInterval: 7.09, slowInterval: 8.39,
         audioFileName: "quran_ikhlas"),
     // 3. Sure Al-Falaq
     AdhkarItem(
@@ -81,7 +119,7 @@ let morgenAdhkar: [AdhkarItem] = [
         german: "Im Namen Allahs, des Allerbarmers, des Barmherzigen. Sprich: Ich nehme Zuflucht beim Herrn des Frühlichts, vor dem Übel dessen, was Er erschaffen hat, und vor dem Übel der Dunkelheit, wenn sie hereinbricht, und vor dem Übel der Knotenbläserinnen, und vor dem Übel eines Neiders, wenn er neidet.",
         english: "In the Name of Allah, the Most Gracious, the Most Merciful. Say: I seek refuge in the Lord of daybreak, from the evil of that which He created, and from the evil of darkness when it settles, and from the evil of the blowers in knots, and from the evil of an envier when he envies.",
         count: 3,
-        quickInterval: 6.47, normalInterval: 7.93, slowInterval: 9.38,
+        quickInterval: 8.09, normalInterval: 9.91, slowInterval: 11.73,
         audioFileName: "quran_falaq"),
     // 4. Sure An-Nas
     AdhkarItem(
@@ -90,7 +128,7 @@ let morgenAdhkar: [AdhkarItem] = [
         german: "Im Namen Allahs, des Allerbarmers, des Barmherzigen. Sprich: Ich nehme Zuflucht beim Herrn der Menschen, dem König der Menschen, dem Gott der Menschen, vor dem Übel des Einflüsterers, der entweicht und wiederkehrt, der den Menschen in die Brüste einflüstert, von den Dschinn und den Menschen.",
         english: "In the Name of Allah, the Most Gracious, the Most Merciful. Say: I seek refuge in the Lord of mankind, the Sovereign of mankind, the God of mankind, from the evil of the retreating whisperer, who whispers into the breasts of mankind, from among the jinn and mankind.",
         count: 3,
-        quickInterval: 6.74, normalInterval: 8.26, slowInterval: 9.78,
+        quickInterval: 8.42, normalInterval: 10.32, slowInterval: 12.22,
         audioFileName: "quran_nas"),
     // 5. Asbahna wa asbaha al-mulku lillah
     AdhkarItem(
@@ -99,7 +137,7 @@ let morgenAdhkar: [AdhkarItem] = [
         german: "Wir haben den Morgen erreicht, und die Herrschaft gehört Allah. Alles Lob gebührt Allah. Es gibt keinen Gott außer Allah, dem Einzigen, der keinen Teilhaber hat. Ihm gehört die Herrschaft und Ihm gebührt das Lob, und Er ist über alle Dinge mächtig. Mein Herr, ich bitte Dich um das Gute dieses Tages und um das Gute, das danach kommt. Und ich suche Zuflucht bei Dir vor dem Übel dieses Tages und dem Übel, das danach kommt. Mein Herr, ich suche Zuflucht bei Dir vor Faulheit und einem schlechten Alter. Mein Herr, ich suche Zuflucht bei Dir vor der Strafe im Höllenfeuer und der Strafe im Grab.",
         english: "We have reached the morning and at this very time unto Allah belongs all sovereignty, and all praise is for Allah. None has the right to be worshipped except Allah, alone, without partner, to Him belongs all sovereignty and praise and He is over all things omnipotent. My Lord, I ask You for the good of this day and the good of what follows it and I take refuge in You from the evil of this day and the evil of what follows it. My Lord, I take refuge in You from laziness and senility. My Lord, I take refuge in You from torment in the Fire and punishment in the grave.",
         count: 1,
-        quickInterval: 14.26, normalInterval: 17.47, slowInterval: 20.69),
+        quickInterval: 17.82, normalInterval: 21.84, slowInterval: 25.86),
     // 6. Allahumma bika asbahna
     AdhkarItem(
         arabic: "اللَّهُمَّ بِكَ أَصْبَحْنَا، وَبِكَ أَمْسَيْنَا، وَبِكَ نَحْيَا، وَبِكَ نَمُوتْ، وَإِلَيْكَ النُّشُورْ",
@@ -107,7 +145,7 @@ let morgenAdhkar: [AdhkarItem] = [
         german: "O Allah, durch Dich haben wir den Morgen erreicht, und durch Dich haben wir den Abend erreicht. Durch Dich leben wir, und durch Dich sterben wir, und zu Dir ist die Auferstehung.",
         english: "O Allah, by You we enter the morning and by You we enter the evening, by You we live and by You we die, and to You is the Final Return.",
         count: 1,
-        quickInterval: 3.16, normalInterval: 3.87, slowInterval: 4.58),
+        quickInterval: 3.95, normalInterval: 4.84, slowInterval: 5.73),
     // 7. Sayyidul Istighfar
     AdhkarItem(
         arabic: "اللَّهُمَّ أَنْتَ رَبِّي لَا إِلَهَ إِلاَّ أَنْتَ، خَلَقْتَنِي وَأَنَا عَبْدُكَ، وَأَنَا عَلَى عَهْدِكَ وَوَعْدِكَ مَا اسْتَطَعْتُ، أَعُوذُ بِكَ مِنْ شَرِّ مَا صَنَعْتُ، أَبُوءُ لَكَ بِنِعْمَتِكَ عَلَيَّ، وَأَبُوءُ بِذَنْبِي فَاغْفِرْ لِي فَإِنَّهُ لاَ يَغْفِرُ الذُّنوبَ إِلاَّ أَنْتَ",
@@ -116,7 +154,7 @@ let morgenAdhkar: [AdhkarItem] = [
         english: "O Allah, You are my Lord, there is none worthy of worship but You. You created me and I am Your slave. I keep Your covenant, and my pledge to You so far as I am able. I seek refuge in You from the evil of what I have done. I admit to Your blessings upon me, and I admit to my misdeeds. Forgive me, for there is none who may forgive sins but You.",
         count: 1,
         linkedTasbihCategory: .istighfar
-        , quickInterval: 8.38, normalInterval: 10.38, slowInterval: 12.38),
+        , quickInterval: 10.47, normalInterval: 12.97, slowInterval: 15.47),
     // 8. Allahumma inni asbahtu ushhiduka
     AdhkarItem(
         arabic: "اللَّهُمَّ إِنِّي أَصْبَحْتُ أُشْهِدُكَ، وَأُشْهِدُ حَمَلَةَ عَرْشِكَ، وَمَلاَئِكَتِكَ، وَجَمِيعَ خَلْقِكَ، أَنَّكَ أَنْتَ اللَّهُ لَا إِلَهَ إِلاَّ أَنْتَ وَحْدَكَ لاَ شَرِيكَ لَكَ، وَأَنَّ مُحَمَّداً عَبْدُكَ وَرَسُولُكَ",
@@ -124,7 +162,7 @@ let morgenAdhkar: [AdhkarItem] = [
         german: "O Allah, ich habe den Morgen erreicht und rufe Dich als Zeugen an, ebenso wie die Träger Deines Thrones, Deine Engel und Deine gesamte Schöpfung, dass Du Allah bist, es gibt keinen Gott außer Dir allein, Du hast keinen Teilhaber, und dass Muhammad Dein Diener und Gesandter ist.",
         english: "O Allah, I have entered the morning calling You to witness, and calling the bearers of Your Throne to witness, Your angels and all of Your creation, that You are Allah, none has the right to be worshipped but You alone, without partner, and that Muhammad is Your servant and Messenger.",
         count: 4,
-        quickInterval: 6.74, normalInterval: 8.26, slowInterval: 9.78),
+        quickInterval: 8.42, normalInterval: 10.32, slowInterval: 12.22),
     // 9. Allahumma ma asbaha bi min ni'matin
     AdhkarItem(
         arabic: "اللَّهُمَّ مَا أَصْبَحَ بِي مِنْ نِعْمَةٍ أَوْ بِأَحَدٍ مِنْ خَلْقِكْ، فَمِنْكَ وَحْدَكَ لاَ شَرِيكَ لَكَ، فَلَكَ الْحَمْدُ وَلَكَ الشُّكْرُ",
@@ -132,7 +170,7 @@ let morgenAdhkar: [AdhkarItem] = [
         german: "O Allah, welche Gnade auch immer mich oder eines Deiner Geschöpfe an diesem Morgen erreicht hat, sie ist von Dir allein, Du hast keinen Teilhaber. Dir gebührt alles Lob und Dir gebührt der Dank.",
         english: "O Allah, whatever blessing has been received by me or anyone of Your creation this morning, is from You alone, You have no partner. All praise is for You and thanks is to You.",
         count: 1,
-        quickInterval: 4.31, normalInterval: 5.29, slowInterval: 6.26),
+        quickInterval: 5.39, normalInterval: 6.61, slowInterval: 7.83),
     // 10. Allahumma 'afini fi badani
     AdhkarItem(
         arabic: "اللَّهُمَّ عَافِنِي فِي بَدَنِي، اللَّهُمَّ عَافِنِي فِي سَمْعِي، اللَّهُمَّ عَافِنِي فِي بَصَرِي، لاَ إِلَهَ إِلاَّ أَنْتَ. اللَّهُمَّ إِنِّي أَعُوذُ بِكَ مِنَ الْكُفْرِ، وَالفَقْرِ، وَأَعُوذُ بِكَ مِنْ عَذَابِ القَبْرِ، لاَ إِلَهَ إِلاَّ أَنْتَ",
@@ -140,7 +178,7 @@ let morgenAdhkar: [AdhkarItem] = [
         german: "O Allah, gib mir Gesundheit in meinem Körper. O Allah, gib mir Gesundheit in meinem Gehör. O Allah, gib mir Gesundheit in meinem Augenlicht. Es gibt keinen Gott außer Dir. O Allah, ich suche Zuflucht bei Dir vor dem Unglauben und der Armut. Und ich suche Zuflucht bei Dir vor der Strafe im Grab. Es gibt keinen Gott außer Dir.",
         english: "O Allah, grant my body health. O Allah, grant my hearing health. O Allah, grant my sight health. None has the right to be worshipped but You. O Allah, I take refuge with You from disbelief and poverty, and I take refuge with You from the punishment of the grave. None has the right to be worshipped but You.",
         count: 3,
-        quickInterval: 8.05, normalInterval: 9.86, slowInterval: 11.68),
+        quickInterval: 10.06, normalInterval: 12.33, slowInterval: 14.60),
     // 11. Hasbiyallahu
     AdhkarItem(
         arabic: "حَسْبِيَ اللَّهُ لاَ إِلَهَ إِلاَّ هُوَ عَلَيهِ تَوَكَّلتُ وَهُوَ رَبُّ الْعَرْشِ الْعَظِيمِ",
@@ -148,7 +186,7 @@ let morgenAdhkar: [AdhkarItem] = [
         german: "Allah genügt mir. Es gibt keinen Gott außer Ihm. Auf Ihn vertraue ich, und Er ist der Herr des gewaltigen Thrones.",
         english: "Allah is sufficient for me. There is none worthy of worship but Him. I have placed my trust in Him, and He is the Lord of the Majestic Throne.",
         count: 7,
-        quickInterval: 4.48, normalInterval: 5.48, slowInterval: 6.48),
+        quickInterval: 5.60, normalInterval: 6.85, slowInterval: 8.10),
     // 12. Allahumma inni as'aluka al-'afwa
     AdhkarItem(
         arabic: "اللَّهُمَّ إِنِّي أَسْأَلُكَ الْعَفْوَ وَالْعَافِيَةَ فِي الدُّنْيَا وَالآخِرَةِ، اللَّهُمَّ إِنِّي أَسْأَلُكَ الْعَفْوَ وَالْعَافِيَةَ فِي دِينِي وَدُنْيَايَ وَأَهْلِي، وَمَالِي، اللَّهُمَّ اسْتُرْ عَوْرَاتِي، وَآمِنْ رَوْعَاتِي، اللَّهُمَّ احْفَظْنِي مِنْ بَينِ يَدَيَّ، وَمِنْ خَلْفِي، وَعَنْ يَمِينِي، وَعَنْ شِمَالِي، وَمِنْ فَوْقِي، وَأَعُوذُ بِعَظَمَتِكَ أَنْ أُغْتَالَ مِنْ تَحْتِي",
@@ -156,7 +194,7 @@ let morgenAdhkar: [AdhkarItem] = [
         german: "O Allah, ich bitte Dich um Vergebung und Wohlergehen im Diesseits und im Jenseits. O Allah, ich bitte Dich um Vergebung und Wohlergehen für meine Religion, mein weltliches Leben, meine Familie und mein Vermögen. O Allah, bedecke meine Blößen und beruhige meine Ängste. O Allah, beschütze mich von vorn, von hinten, von rechts, von links und von oben. Und ich suche Zuflucht bei Deiner Erhabenheit davor, dass ich von unten her meuchlings vernichtet werde.",
         english: "O Allah, I ask You for pardon and well-being in this life and the next. O Allah, I ask You for pardon and well-being in my religious and worldly affairs, and my family and my wealth. O Allah, veil my weaknesses and set at ease my dismay. O Allah, preserve me from the front and from behind and on my right and on my left and from above, and I take refuge with You lest I be swallowed up by the earth.",
         count: 1,
-        quickInterval: 12.52, normalInterval: 15.34, slowInterval: 18.17),
+        quickInterval: 15.65, normalInterval: 19.18, slowInterval: 22.71),
     // 13. Allahumma 'alimal-ghaybi
     AdhkarItem(
         arabic: "اللَّهُمَّ عَالِمَ الغَيْبِ وَالشَّهَادَةِ فَاطِرَ السَّمَوَاتِ وَالْأَرْضِ، رَبَّ كُلِّ شَيْءٍ وَمَلِيكَهُ، أَشْهَدُ أَنْ لاَ إِلَهَ إِلاَّ أَنْتَ، أَعُوذُ بِكَ مِنْ شَرِّ نَفْسِي، وَمِنْ شَرِّ الشَّيْطانِ وَشِـرْكِهِ، وَأَنْ أَقْتَرِفَ عَلَى نَفْسِي سُوءاً، أَوْ أَجُرَّهُ إِلَى مُسْلِمٍ",
@@ -164,7 +202,7 @@ let morgenAdhkar: [AdhkarItem] = [
         german: "O Allah, Kenner des Verborgenen und des Offenbaren, Schöpfer der Himmel und der Erde, Herr und König von allem. Ich bezeuge, dass es keinen Gott gibt außer Dir. Ich suche Zuflucht bei Dir vor dem Übel meiner eigenen Seele, vor dem Übel des Satans und seiner Verführung zur Beigesellung (Schirk), und davor, dass ich mir selbst Böses antue oder es über einen Muslim bringe.",
         english: "O Allah, Knower of the unseen and the evident, Maker of the heavens and the earth, Lord of all things and their Sovereign, I bear witness that there is none worthy of worship but You. I seek refuge in You from the evil of my soul and from the evil of Satan and his helpers, and (I seek refuge in You) from bringing evil upon my soul or from harming a Muslim.",
         count: 1,
-        quickInterval: 9.10, normalInterval: 11.15, slowInterval: 13.20),
+        quickInterval: 11.38, normalInterval: 13.94, slowInterval: 16.50),
     // 14. Bismillah-illadhi la yadurru
     AdhkarItem(
         arabic: "بِسْمِ اللَّهِ الَّذِي لاَ يَضُرُّ مَعَ اسْمِهِ شَيْءٌ فِي الْأَرْضِ وَلاَ فِي السّمَاءِ وَهُوَ السَّمِيعُ الْعَلِيمُ",
@@ -172,7 +210,7 @@ let morgenAdhkar: [AdhkarItem] = [
         german: "Im Namen Allahs, mit Dessen Namen nichts auf der Erde oder im Himmel Schaden zufügen kann, und Er ist der Allhörende, der Allwissende.",
         english: "In the Name of Allah, Who with His Name nothing can cause harm in the earth nor in the heavens, and He is the All-Hearing, the All-Knowing.",
         count: 3,
-        quickInterval: 3.84, normalInterval: 4.70, slowInterval: 5.57),
+        quickInterval: 4.80, normalInterval: 5.88, slowInterval: 6.96),
     // 15. Radiytu billahi
     AdhkarItem(
         arabic: "رَضِيتُ بِاللَّهِ رَبَّاً، وَبِالْإِسْلاَمِ دِيناً، وَبِمُحَمَّدٍ صلى الله عليه وسلم نَبِيّاً",
@@ -180,7 +218,7 @@ let morgenAdhkar: [AdhkarItem] = [
         german: "Ich bin zufrieden mit Allah als meinem Herrn, mit dem Islam als meiner Religion und mit Muhammad, Allahs Segen und Frieden seien auf ihm, als meinem Propheten.",
         english: "I am pleased with Allah as my Lord, with Islam as my religion and with Muhammad (peace and blessings of Allah be upon him) as my Prophet.",
         count: 3,
-        quickInterval: 3.26, normalInterval: 4.00, slowInterval: 4.74),
+        quickInterval: 4.08, normalInterval: 5.00, slowInterval: 5.92),
     // 16. Ya Hayyu ya Qayyum
     AdhkarItem(
         arabic: "يَا حَيُّ يَا قَيُّومُ بِرَحْمَتِكَ أَسْتَغيثُ أَصْلِحْ لِي شَأْنِيَ كُلَّهُ وَلاَ تَكِلْنِي إِلَى نَفْسِي طَرْفَةَ عَيْنٍ",
@@ -188,7 +226,7 @@ let morgenAdhkar: [AdhkarItem] = [
         german: "O Ewiglebender, O Beständiger, durch Deine Barmherzigkeit rufe ich um Hilfe. Bringe all meine Angelegenheiten in Ordnung und überlasse mich nicht mir selbst, nicht einmal für den Wimpernschlag eines Auges.",
         english: "O Ever Living One, O Sustainer, by Your mercy I call on You to set right all my affairs, do not place me in charge of my soul even for the blinking of an eye.",
         count: 1,
-        quickInterval: 3.78, normalInterval: 4.64, slowInterval: 5.50),
+        quickInterval: 4.73, normalInterval: 5.80, slowInterval: 6.87),
     // 17. Asbahna wa asbahal-mulku lillahi rabbil-'alamin
     AdhkarItem(
         arabic: "أَصْبَحْنَا وَأَصْبَحَ الْمُلْكُ لِلَّهِ رَبِّ الْعَالَمِينَ، اللَّهُـمَّ إِنِّي أَسْأَلُكَ خَيْرَ هَذَا الْيَوْمِ فَتْحَهُ، وَنَصْرَهُ، وَنورَهُ، وَبَرَكَتَهُ، وَهُدَاهُ، وَأَعُوذُ بِكَ مِنْ شَرِّ مَا فِيهِ وَشَرِّ مَا بَعْدَهُ",
@@ -196,7 +234,7 @@ let morgenAdhkar: [AdhkarItem] = [
         german: "Wir haben den Morgen erreicht, und die Herrschaft gehört Allah, dem Herrn der Welten. O Allah, ich bitte Dich um das Gute dieses Tages: seinen Erfolg, seinen Sieg, sein Licht, seinen Segen und seine Rechtleitung. Und ich suche Zuflucht bei Dir vor dem Übel, das darin ist, und dem Übel, das danach kommt.",
         english: "We have reached the morning and at this very time unto Allah, Lord of the worlds, belongs all sovereignty. O Allah, I ask You for the good of this day, its victories, its help, its light, its blessings, and its guidance. I take refuge in You from the evil that is in it and from the evil that follows it.",
         count: 1,
-        quickInterval: 7.10, normalInterval: 8.70, slowInterval: 10.30),
+        quickInterval: 8.88, normalInterval: 10.88, slowInterval: 12.88),
     // 18. Asbahna 'ala fitratil-Islam
     AdhkarItem(
         arabic: "أَصْبَحْنا عَلَى فِطْرَةِ الْإِسْلاَمِ، وَعَلَى كَلِمَةِ الْإِخْلاَصِ، وَعَلَى دِينِ نَبِيِّنَا مُحَمَّدٍ صلى الله عليه وسلم، وَعَلَى مِلَّةِ أَبِينَا إِبْرَاهِيمَ، حَنِيفاً مُسْلِماً وَمَا كَانَ مِنَ الْمُشرِكِينَ",
@@ -204,7 +242,7 @@ let morgenAdhkar: [AdhkarItem] = [
         german: "Wir haben den Morgen erreicht in der natürlichen Veranlagung des Islam, auf dem Wort der reinen Ergebenheit, auf der Religion unseres Propheten Muhammad, Allahs Segen und Frieden seien auf ihm, und der Glaubensgemeinschaft unseres Vaters Ibrahim. Er war rechtgläubig, gottergeben und keiner der Götzendiener.",
         english: "We have entered a new day upon the natural religion of Islam, the word of sincere devotion, the religion of our Prophet Muhammad (peace and blessings of Allah be upon him), and the faith of our father Ibrahim. He was upright (in worshipping Allah), and a Muslim. He was not of those who worship others besides Allah.",
         count: 1,
-        quickInterval: 7.31, normalInterval: 8.96, slowInterval: 10.61),
+        quickInterval: 9.14, normalInterval: 11.20, slowInterval: 13.26),
     // 19. Subhanallahi wa bihamdihi (100)
     AdhkarItem(
         arabic: "سُبْحَانَ اللَّهِ وَبِحَمْدِهِ",
@@ -212,7 +250,7 @@ let morgenAdhkar: [AdhkarItem] = [
         german: "Preis sei Allah, und Ihm gebührt Sein Lob.",
         english: "Glory is to Allah and praise is to Him.",
         count: 100,
-        quickInterval: 0.92, normalInterval: 1.16, slowInterval: 1.40),
+        quickInterval: 1.15, normalInterval: 1.45, slowInterval: 1.75),
     // 20. La ilaha illallah (10)
     AdhkarItem(
         arabic: "لَا إِلَهَ إِلَّا اللَّهُ، وَحْدَهُ لَا شَرِيكَ لَهُ، لَهُ الْمُلْكْ، وَلَهُ الْحَمْدْ، وَهُوَ عَلَى كُلِّ شَيْءٍ قَدِيرْ",
@@ -221,7 +259,7 @@ let morgenAdhkar: [AdhkarItem] = [
         english: "None has the right to be worshipped but Allah alone, Who has no partner. His is the dominion and His is the praise and He is Able to do all things.",
         count: 10,
         linkedTasbihCategory: .laIlahaIllallah,
-        quickInterval: 7.20, normalInterval: 8.86, slowInterval: 10.56),
+        quickInterval: 9.00, normalInterval: 11.08, slowInterval: 13.20),
     // 21. Subhanallahi wa bihamdihi 'adada
     AdhkarItem(
         arabic: "سُبْحَانَ اللَّهِ وَبِحَمْدِهِ : عَدَدَ خَلْقِهِ، وَرِضَا نَفْسِهِ، وَزِنَةَ عَرْشِهِ، وَمِدَادَ كَلِمَاتِهِ",
@@ -229,7 +267,7 @@ let morgenAdhkar: [AdhkarItem] = [
         german: "Preis sei Allah, und Ihm gebührt Sein Lob: In der Anzahl Seiner Schöpfung, nach Seinem Wohlgefallen, dem Gewicht Seines Thrones und der Menge der Tinte Seiner Worte.",
         english: "Glory is to Allah and praise is to Him, by the multitude of His creation, by His Pleasure, by the weight of His Throne, and by the extent of His Words.",
         count: 3,
-        quickInterval: 2.80, normalInterval: 3.44, slowInterval: 4.08),
+        quickInterval: 3.50, normalInterval: 4.30, slowInterval: 5.10),
     // 22. Allahumma inni as'aluka 'ilman nafi'an
     AdhkarItem(
         arabic: "اللَّهُمَّ إِنِّي أَسْأَلُكَ عِلْماً نَافِعاً، وَرِزْقاً طَيِّباً، وَعَمَلاً مُتَقَبَّلاً",
@@ -237,7 +275,7 @@ let morgenAdhkar: [AdhkarItem] = [
         german: "O Allah, ich bitte Dich um nützliches Wissen, guten Lebensunterhalt und Taten, die von Dir angenommen werden.",
         english: "O Allah, I ask You for knowledge that is of benefit, a good provision, and deeds that will be accepted.",
         count: 1,
-        quickInterval: 2.74, normalInterval: 3.35, slowInterval: 3.97),
+        quickInterval: 3.42, normalInterval: 4.19, slowInterval: 4.96),
     // 23. Astaghfirullah
     AdhkarItem(
         arabic: "أَسْتَغْفِرُ اللَّهَ وَأَتُوبُ إِلَيْهِ",
@@ -246,7 +284,7 @@ let morgenAdhkar: [AdhkarItem] = [
         english: "I seek the forgiveness of Allah and repent to Him.",
         count: 100,
         linkedTasbihCategory: .istighfar
-        , quickInterval: 1.15, normalInterval: 1.32, slowInterval: 1.64),
+        , quickInterval: 1.25, normalInterval: 1.65, slowInterval: 2.05),
     // 24. A'udhu bikalimatillahit-tammati
     AdhkarItem(
         arabic: "أَعُوذُ بِكَلِمَاتِ اللَّهِ التَّامَّاتِ مِنْ شَرِّ مَا خَلَقَ",
@@ -254,7 +292,7 @@ let morgenAdhkar: [AdhkarItem] = [
         german: "Ich suche Zuflucht bei den vollkommenen Worten Allahs vor dem Übel dessen, was Er erschaffen hat.",
         english: "I seek refuge in the Perfect Words of Allah from the evil of what He has created.",
         count: 3,
-        quickInterval: 1.94, normalInterval: 2.38, slowInterval: 2.82),
+        quickInterval: 2.43, normalInterval: 2.98, slowInterval: 3.53),
     // 25. Allahumma salli
     AdhkarItem(
         arabic: "اللَّهُمَّ صَلِّ وَسَلِّمْ عَلَى نَبَيِّنَا مُحَمَّدٍ",
@@ -263,7 +301,7 @@ let morgenAdhkar: [AdhkarItem] = [
         english: "O Allah, send blessings and peace upon our Prophet Muhammad.",
         count: 10,
         linkedTasbihCategory: .salawat
-        , quickInterval: 1.25, normalInterval: 1.40, slowInterval: 1.76),
+        , quickInterval: 1.35, normalInterval: 1.75, slowInterval: 2.20),
 ]
 
 let abendAdhkar: [AdhkarItem] = [
@@ -274,7 +312,7 @@ let abendAdhkar: [AdhkarItem] = [
         german: "Allah – es gibt keinen Gott außer Ihm, dem Lebendigen und Beständigen. Ihn überkommt weder Schlummer noch Schlaf. Ihm gehört, was in den Himmeln und was auf der Erde ist. Wer ist es, der bei Ihm Fürsprache einlegen könnte außer mit Seiner Erlaubnis? Er weiß, was vor ihnen und was hinter ihnen liegt; sie aber begreifen nichts von Seinem Wissen, es sei denn das, was Er will. Sein Thronschemel umfasst die Himmel und die Erde, und ihre Bewahrung beschwert Ihn nicht. Und Er ist der Erhabene, der Allgewaltige.",
         english: "Allah! There is no deity except Him, the Ever-Living, the Sustainer of all existence. Neither drowsiness overtakes Him nor sleep. To Him belongs whatever is in the heavens and whatever is on the earth. Who is it that can intercede with Him except by His permission? He knows what is presently before them and what will be after them, and they encompass not a thing of His knowledge except for what He wills. His Kursi extends over the heavens and the earth, and their preservation tires Him not. And He is the Most High, the Most Great.",
         count: 1,
-        quickInterval: 12.42, normalInterval: 15.22, slowInterval: 18.02,
+        quickInterval: 15.52, normalInterval: 19.02, slowInterval: 22.52,
         audioFileName: "quran_ayat_kursi"),
     // 2. Sure Al-Ikhlas
     AdhkarItem(
@@ -283,7 +321,7 @@ let abendAdhkar: [AdhkarItem] = [
         german: "Im Namen Allahs, des Allerbarmers, des Barmherzigen. Sprich: Er ist Allah, ein Einziger, Allah, der Überlegene. Er hat nicht gezeugt und ist nicht gezeugt worden, und niemand ist Ihm jemals gleich.",
         english: "In the Name of Allah, the Most Gracious, the Most Merciful. Say: He is Allah, (who is) One, Allah, the Eternal Refuge. He neither begets nor is born, nor is there to Him any equivalent.",
         count: 3,
-        quickInterval: 4.63, normalInterval: 5.67, slowInterval: 6.71,
+        quickInterval: 5.79, normalInterval: 7.09, slowInterval: 8.39,
         audioFileName: "quran_ikhlas"),
     // 3. Sure Al-Falaq
     AdhkarItem(
@@ -292,7 +330,7 @@ let abendAdhkar: [AdhkarItem] = [
         german: "Im Namen Allahs, des Allerbarmers, des Barmherzigen. Sprich: Ich nehme Zuflucht beim Herrn des Frühlichts, vor dem Übel dessen, was Er erschaffen hat, und vor dem Übel der Dunkelheit, wenn sie hereinbricht, und vor dem Übel der Knotenbläserinnen, und vor dem Übel eines Neiders, wenn er neidet.",
         english: "In the Name of Allah, the Most Gracious, the Most Merciful. Say: I seek refuge in the Lord of daybreak, from the evil of that which He created, and from the evil of darkness when it settles, and from the evil of the blowers in knots, and from the evil of an envier when he envies.",
         count: 3,
-        quickInterval: 6.47, normalInterval: 7.93, slowInterval: 9.38,
+        quickInterval: 8.09, normalInterval: 9.91, slowInterval: 11.73,
         audioFileName: "quran_falaq"),
     // 4. Sure An-Nas
     AdhkarItem(
@@ -301,7 +339,7 @@ let abendAdhkar: [AdhkarItem] = [
         german: "Im Namen Allahs, des Allerbarmers, des Barmherzigen. Sprich: Ich nehme Zuflucht beim Herrn der Menschen, dem König der Menschen, dem Gott der Menschen, vor dem Übel des Einflüsterers, der entweicht und wiederkehrt, der den Menschen in die Brüste einflüstert, von den Dschinn und den Menschen.",
         english: "In the Name of Allah, the Most Gracious, the Most Merciful. Say: I seek refuge in the Lord of mankind, the Sovereign of mankind, the God of mankind, from the evil of the retreating whisperer, who whispers into the breasts of mankind, from among the jinn and mankind.",
         count: 3,
-        quickInterval: 6.74, normalInterval: 8.26, slowInterval: 9.78,
+        quickInterval: 8.42, normalInterval: 10.32, slowInterval: 12.22,
         audioFileName: "quran_nas"),
     // 5. Amsayna wa amsal-mulku lillah (Abend)
     AdhkarItem(
@@ -310,7 +348,7 @@ let abendAdhkar: [AdhkarItem] = [
         german: "Wir haben den Abend erreicht, und die Herrschaft gehört Allah. Alles Lob gebührt Allah. Es gibt keinen Gott außer Allah, dem Einzigen, der keinen Teilhaber hat. Ihm gehört die Herrschaft und Ihm gebührt das Lob, und Er ist über alle Dinge mächtig. Mein Herr, ich bitte Dich um das Gute dieser Nacht und um das Gute, das danach kommt. Und ich suche Zuflucht bei Dir vor dem Übel dieser Nacht und dem Übel, das danach kommt. Mein Herr, ich suche Zuflucht bei Dir vor Faulheit und einem schlechten Alter. Mein Herr, ich suche Zuflucht bei Dir vor der Strafe im Höllenfeuer und der Strafe im Grab.",
         english: "We have reached the evening and at this very time unto Allah belongs all sovereignty, and all praise is for Allah. None has the right to be worshipped except Allah, alone, without partner, to Him belongs all sovereignty and praise and He is over all things omnipotent. My Lord, I ask You for the good of this night and the good of what follows it and I take refuge in You from the evil of this night and the evil of what follows it. My Lord, I take refuge in You from laziness and senility. My Lord, I take refuge in You from torment in the Fire and punishment in the grave.",
         count: 1,
-        quickInterval: 14.26, normalInterval: 17.47, slowInterval: 20.69),
+        quickInterval: 17.82, normalInterval: 21.84, slowInterval: 25.86),
     // 6. Allahumma bika amsayna (Abend)
     AdhkarItem(
         arabic: "اللَّهُمَّ بِكَ أَمْسَيْنَا، وَبِكَ أَصْبَحْنَا، وَبِكَ نَحْيَا، وَبِكَ نَمُوتْ، وَإِلَيْكَ الْمَصِيرْ",
@@ -318,7 +356,7 @@ let abendAdhkar: [AdhkarItem] = [
         german: "O Allah, durch Dich haben wir den Abend erreicht, und durch Dich haben wir den Morgen erreicht. Durch Dich leben wir, und durch Dich sterben wir, und zu Dir ist die Heimkehr.",
         english: "O Allah, by You we enter the evening and by You we enter the morning, by You we live and by You we die, and to You is the Final Return.",
         count: 1,
-        quickInterval: 3.16, normalInterval: 3.87, slowInterval: 4.58),
+        quickInterval: 3.95, normalInterval: 4.84, slowInterval: 5.73),
     // 7. Sayyidul Istighfar (Abend)
     AdhkarItem(
         arabic: "اللَّهُمَّ أَنْتَ رَبِّي لَا إِلَهَ إِلاَّ أَنْتَ، خَلَقْتَنِي وَأَنَا عَبْدُكَ، وَأَنَا عَلَى عَهْدِكَ وَوَعْدِكَ مَا اسْتَطَعْتُ، أَعُوذُ بِكَ مِنْ شَرِّ مَا صَنَعْتُ، أَبُوءُ لَكَ بِنِعْمَتِكَ عَلَيَّ، وَأَبُوءُ بِذَنْبِي فَاغْفِرْ لِي فَإِنَّهُ لاَ يَغْفِرُ الذُّنوبَ إِلاَّ أَنْتَ",
@@ -327,7 +365,7 @@ let abendAdhkar: [AdhkarItem] = [
         english: "O Allah, You are my Lord, there is none worthy of worship but You. You created me and I am Your slave. I keep Your covenant, and my pledge to You so far as I am able. I seek refuge in You from the evil of what I have done. I admit to Your blessings upon me, and I admit to my misdeeds. Forgive me, for there is none who may forgive sins but You.",
         count: 1,
         linkedTasbihCategory: .istighfar
-        , quickInterval: 8.38, normalInterval: 10.38, slowInterval: 12.38),
+        , quickInterval: 10.47, normalInterval: 12.97, slowInterval: 15.47),
     // 8. Allahumma inni amsaytu ushhiduka (Abend)
     AdhkarItem(
         arabic: "اللَّهُمَّ إِنِّي أَمْسَيْتُ أُشْهِدُكَ، وَأُشْهِدُ حَمَلَةَ عَرْشِكَ، وَمَلاَئِكَتِكَ، وَجَمِيعَ خَلْقِكَ، أَنَّكَ أَنْتَ اللَّهُ لَا إِلَهَ إِلاَّ أَنْتَ وَحْدَكَ لاَ شَرِيكَ لَكَ، وَأَنَّ مُحَمَّداً عَبْدُكَ وَرَسُولُكَ",
@@ -335,7 +373,7 @@ let abendAdhkar: [AdhkarItem] = [
         german: "O Allah, ich habe den Abend erreicht und rufe Dich als Zeugen an, ebenso wie die Träger Deines Thrones, Deine Engel und Deine gesamte Schöpfung, dass Du Allah bist, es gibt keinen Gott außer Dir allein, Du hast keinen Teilhaber, und dass Muhammad Dein Diener und Gesandter ist.",
         english: "O Allah, I have entered the evening calling You to witness, and calling the bearers of Your Throne to witness, Your angels and all of Your creation, that You are Allah, none has the right to be worshipped but You alone, without partner, and that Muhammad is Your servant and Messenger.",
         count: 4,
-        quickInterval: 6.74, normalInterval: 8.26, slowInterval: 9.78),
+        quickInterval: 8.42, normalInterval: 10.32, slowInterval: 12.22),
     // 9. Allahumma ma amsa bi min ni'matin (Abend)
     AdhkarItem(
         arabic: "اللَّهُمَّ مَا أَمْسَى بِي مِنْ نِعْمَةٍ أَوْ بِأَحَدٍ مِنْ خَلْقِكْ، فَمِنْكَ وَحْدَكَ لاَ شَرِيكَ لَكَ، فَلَكَ الْحَمْدُ وَلَكَ الشُّكْرُ",
@@ -343,7 +381,7 @@ let abendAdhkar: [AdhkarItem] = [
         german: "O Allah, welche Gnade auch immer mich oder eines Deiner Geschöpfe an diesem Abend erreicht hat, sie ist von Dir allein, Du hast keinen Teilhaber. Dir gebührt alles Lob und Dir gebührt der Dank.",
         english: "O Allah, whatever blessing has been received by me or anyone of Your creation this evening, is from You alone, You have no partner. All praise is for You and thanks is to You.",
         count: 1,
-        quickInterval: 4.31, normalInterval: 5.29, slowInterval: 6.26),
+        quickInterval: 5.39, normalInterval: 6.61, slowInterval: 7.83),
     // 10. Allahumma 'afini fi badani (Abend)
     AdhkarItem(
         arabic: "اللَّهُمَّ عَافِنِي فِي بَدَنِي، اللَّهُمَّ عَافِنِي فِي سَمْعِي، اللَّهُمَّ عَافِنِي فِي بَصَرِي، لاَ إِلَهَ إِلاَّ أَنْتَ. اللَّهُمَّ إِنِّي أَعُوذُ بِكَ مِنَ الْكُفْرِ، وَالفَقْرِ، وَأَعُوذُ بِكَ مِنْ عَذَابِ القَبْرِ، لاَ إِلَهَ إِلاَّ أَنْتَ",
@@ -351,7 +389,7 @@ let abendAdhkar: [AdhkarItem] = [
         german: "O Allah, gib mir Gesundheit in meinem Körper. O Allah, gib mir Gesundheit in meinem Gehör. O Allah, gib mir Gesundheit in meinem Augenlicht. Es gibt keinen Gott außer Dir. O Allah, ich suche Zuflucht bei Dir vor dem Unglauben und der Armut. Und ich suche Zuflucht bei Dir vor der Strafe im Grab. Es gibt keinen Gott außer Dir.",
         english: "O Allah, grant my body health. O Allah, grant my hearing health. O Allah, grant my sight health. None has the right to be worshipped but You. O Allah, I take refuge with You from disbelief and poverty, and I take refuge with You from the punishment of the grave. None has the right to be worshipped but You.",
         count: 3,
-        quickInterval: 8.05, normalInterval: 9.86, slowInterval: 11.68),
+        quickInterval: 10.06, normalInterval: 12.33, slowInterval: 14.60),
     // 11. Hasbiyallahu (Abend)
     AdhkarItem(
         arabic: "حَسْبِيَ اللَّهُ لاَ إِلَهَ إِلاَّ هُوَ عَلَيهِ تَوَكَّلتُ وَهُوَ رَبُّ الْعَرْشِ الْعَظِيمِ",
@@ -359,7 +397,7 @@ let abendAdhkar: [AdhkarItem] = [
         german: "Allah genügt mir. Es gibt keinen Gott außer Ihm. Auf Ihn vertraue ich, und Er ist der Herr des gewaltigen Thrones.",
         english: "Allah is sufficient for me. There is none worthy of worship but Him. I have placed my trust in Him, and He is the Lord of the Majestic Throne.",
         count: 7,
-        quickInterval: 4.48, normalInterval: 5.48, slowInterval: 6.48),
+        quickInterval: 5.60, normalInterval: 6.85, slowInterval: 8.10),
     // 12. Allahumma inni as'aluka al-'afwa (Abend)
     AdhkarItem(
         arabic: "اللَّهُمَّ إِنِّي أَسْأَلُكَ الْعَفْوَ وَالْعَافِيَةَ فِي الدُّنْيَا وَالآخِرَةِ، اللَّهُمَّ إِنِّي أَسْأَلُكَ الْعَفْوَ وَالْعَافِيَةَ فِي دِينِي وَدُنْيَايَ وَأَهْلِي، وَمَالِي، اللَّهُمَّ اسْتُرْ عَوْرَاتِي، وَآمِنْ رَوْعَاتِي، اللَّهُمَّ احْفَظْنِي مِنْ بَينِ يَدَيَّ، وَمِنْ خَلْفِي، وَعَنْ يَمِينِي، وَعَنْ شِمَالِي، وَمِنْ فَوْقِي، وَأَعُوذُ بِعَظَمَتِكَ أَنْ أُغْتَالَ مِنْ تَحْتِي",
@@ -367,7 +405,7 @@ let abendAdhkar: [AdhkarItem] = [
         german: "O Allah, ich bitte Dich um Vergebung und Wohlergehen im Diesseits und im Jenseits. O Allah, ich bitte Dich um Vergebung und Wohlergehen für meine Religion, mein weltliches Leben, meine Familie und mein Vermögen. O Allah, bedecke meine Blößen und beruhige meine Ängste. O Allah, beschütze mich von vorn, von hinten, von rechts, von links und von oben. Und ich suche Zuflucht bei Deiner Erhabenheit davor, dass ich von unten her meuchlings vernichtet werde.",
         english: "O Allah, I ask You for pardon and well-being in this life and the next. O Allah, I ask You for pardon and well-being in my religious and worldly affairs, and my family and my wealth. O Allah, veil my weaknesses and set at ease my dismay. O Allah, preserve me from the front and from behind and on my right and on my left and from above, and I take refuge with You lest I be swallowed up by the earth.",
         count: 1,
-        quickInterval: 12.52, normalInterval: 15.34, slowInterval: 18.17),
+        quickInterval: 15.65, normalInterval: 19.18, slowInterval: 22.71),
     // 13. Allahumma 'alimal-ghaybi (Abend)
     AdhkarItem(
         arabic: "اللَّهُمَّ عَالِمَ الْغَيْبِ وَالشَّهَادَةِ فَاطِرَ السَّمَوَاتِ وَالْأَرْضِ، رَبَّ كُلِّ شَيْءٍ وَمَلِيكَهُ، أَشْهَدُ أَنْ لاَ إِلَهَ إِلاَّ أَنْتَ، أَعُوذُ بِكَ مِنْ شَرِّ نَفْسِي، وَمِنْ شَرِّ الشَّيْطانِ وَشِـرْكِهِ، وَأَنْ أَقْتَرِفَ عَلَى نَفْسِي سُوءاً، أَوْ أَجُرَّهُ إِلَى مُسْلِمٍ",
@@ -375,7 +413,7 @@ let abendAdhkar: [AdhkarItem] = [
         german: "O Allah, Kenner des Verborgenen und des Offenbaren, Schöpfer der Himmel und der Erde, Herr und König von allem. Ich bezeuge, dass es keinen Gott gibt außer Dir. Ich suche Zuflucht bei Dir vor dem Übel meiner eigenen Seele, vor dem Übel des Satans und seiner Verführung zur Beigesellung (Schirk), und davor, dass ich mir selbst Böses antue oder es über einen Muslim bringe.",
         english: "O Allah, Knower of the unseen and the evident, Maker of the heavens and the earth, Lord of all things and their Sovereign, I bear witness that there is none worthy of worship but You. I seek refuge in You from the evil of my soul and from the evil of Satan and his helpers, and (I seek refuge in You) from bringing evil upon my soul or from harming a Muslim.",
         count: 1,
-        quickInterval: 9.10, normalInterval: 11.15, slowInterval: 13.20),
+        quickInterval: 11.38, normalInterval: 13.94, slowInterval: 16.50),
     // 14. Bismillah-illadhi la yadurru (Abend)
     AdhkarItem(
         arabic: "بِسْمِ اللَّهِ الَّذِي لاَ يَضُرُّ مَعَ اسْمِهِ شَيْءٌ فِي الْأَرْضِ وَلاَ فِي السّمَاءِ وَهُوَ السَّمِيعُ الْعَلِيمُ",
@@ -383,7 +421,7 @@ let abendAdhkar: [AdhkarItem] = [
         german: "Im Namen Allahs, mit Dessen Namen nichts auf der Erde oder im Himmel Schaden zufügen kann, und Er ist der Allhörende, der Allwissende.",
         english: "In the Name of Allah, Who with His Name nothing can cause harm in the earth nor in the heavens, and He is the All-Hearing, the All-Knowing.",
         count: 3,
-        quickInterval: 3.84, normalInterval: 4.70, slowInterval: 5.57),
+        quickInterval: 4.80, normalInterval: 5.88, slowInterval: 6.96),
     // 15. Radiytu billahi (Abend)
     AdhkarItem(
         arabic: "رَضِيتُ بِاللَّهِ رَبَّاً، وَبِالْإِسْلاَمِ دِيناً، وَبِمُحَمَّدٍ صلى الله عليه وسلم نَبِيّاً",
@@ -391,7 +429,7 @@ let abendAdhkar: [AdhkarItem] = [
         german: "Ich bin zufrieden mit Allah als meinem Herrn, mit dem Islam als meiner Religion und mit Muhammad, Allahs Segen und Frieden seien auf ihm, als meinem Propheten.",
         english: "I am pleased with Allah as my Lord, with Islam as my religion and with Muhammad (peace and blessings of Allah be upon him) as my Prophet.",
         count: 3,
-        quickInterval: 3.26, normalInterval: 4.00, slowInterval: 4.74),
+        quickInterval: 4.08, normalInterval: 5.00, slowInterval: 5.92),
     // 16. Ya Hayyu ya Qayyum (Abend)
     AdhkarItem(
         arabic: "يَا حَيُّ يَا قَيُّومُ بِرَحْمَتِكَ أَسْتَغيثُ أَصْلِحْ لِي شَأْنِيَ كُلَّهُ وَلاَ تَكِلْنِي إِلَى نَفْسِي طَرْفَةَ عَيْنٍ",
@@ -399,7 +437,7 @@ let abendAdhkar: [AdhkarItem] = [
         german: "O Ewiglebender, O Beständiger, durch Deine Barmherzigkeit rufe ich um Hilfe. Bringe all meine Angelegenheiten in Ordnung und überlasse mich nicht mir selbst, nicht einmal für den Wimpernschlag eines Auges.",
         english: "O Ever Living One, O Sustainer, by Your mercy I call on You to set right all my affairs, do not place me in charge of my soul even for the blinking of an eye.",
         count: 1,
-        quickInterval: 3.78, normalInterval: 4.64, slowInterval: 5.50),
+        quickInterval: 4.73, normalInterval: 5.80, slowInterval: 6.87),
     // 17. Amsayna wa amsal-mulku lillahi rabbil-'alamin
     AdhkarItem(
         arabic: "أَمْسَيْنَا وَأَمْسَى الْمُلْكُ لِلَّهِ رَبِّ الْعَالَمِينَ، اللَّهُـمَّ إِنِّي أَسْأَلُكَ خَيْرَ هَذِهِ اللَّيْلَةِ فَتْحَهَا، وَنَصْرَهَا، وَنورَهَا، وَبَرَكَتَهَا، وَهُدَاهَا، وَأَعُوذُ بِكَ مِنْ شَرِّ مَا فِيهَا وَشَرِّ مَا بَعْدَهَا",
@@ -407,7 +445,7 @@ let abendAdhkar: [AdhkarItem] = [
         german: "Wir haben den Abend erreicht, und die Herrschaft gehört Allah, dem Herrn der Welten. O Allah, ich bitte Dich um das Gute dieser Nacht: ihren Erfolg, ihren Sieg, ihr Licht, ihren Segen und ihre Rechtleitung. Und ich suche Zuflucht bei Dir vor dem Übel, das darin ist, und dem Übel, das danach kommt.",
         english: "We have reached the evening and at this very time unto Allah, Lord of the worlds, belongs all sovereignty. O Allah, I ask You for the good of this night, its victories, its help, its light, its blessings, and its guidance. I take refuge in You from the evil that is in it and from the evil that follows it.",
         count: 1,
-        quickInterval: 7.10, normalInterval: 8.70, slowInterval: 10.30),
+        quickInterval: 8.88, normalInterval: 10.88, slowInterval: 12.88),
     // 18. Amsayna 'ala fitratil-Islam
     AdhkarItem(
         arabic: "أَمْسَيْنَا عَلَى فِطْرَةِ الْإِسْلاَمِ، وَعَلَى كَلِمَةِ الْإِخْلاَصِ، وَعَلَى دِينِ نَبِيِّنَا مُحَمَّدٍ صلى الله عليه وسلم، وَعَلَى مِلَّةِ أَبِينَا إِبْرَاهِيمَ، حَنِيفاً مُسْلِماً وَمَا كَانَ مِنَ الْمُشرِكِينَ",
@@ -415,7 +453,7 @@ let abendAdhkar: [AdhkarItem] = [
         german: "Wir haben den Abend erreicht in der natürlichen Veranlagung des Islam, auf dem Wort der reinen Ergebenheit, auf der Religion unseres Propheten Muhammad, Allahs Segen und Frieden seien auf ihm, und der Glaubensgemeinschaft unseres Vaters Ibrahim. Er war rechtgläubig, gottergeben und keiner der Götzendiener.",
         english: "We have entered a new night upon the natural religion of Islam, the word of sincere devotion, the religion of our Prophet Muhammad (peace and blessings of Allah be upon him), and the faith of our father Ibrahim. He was upright (in worshipping Allah), and a Muslim. He was not of those who worship others besides Allah.",
         count: 1,
-        quickInterval: 7.31, normalInterval: 8.96, slowInterval: 10.61),
+        quickInterval: 9.14, normalInterval: 11.20, slowInterval: 13.26),
     // 19. Subhanallahi wa bihamdihi (Abend)
     AdhkarItem(
         arabic: "سُبْحَانَ اللَّهِ وَبِحَمْدِهِ",
@@ -423,7 +461,7 @@ let abendAdhkar: [AdhkarItem] = [
         german: "Preis sei Allah, und Ihm gebührt Sein Lob.",
         english: "Glory is to Allah and praise is to Him.",
         count: 100,
-        quickInterval: 0.92, normalInterval: 1.16, slowInterval: 1.40),
+        quickInterval: 1.15, normalInterval: 1.45, slowInterval: 1.75),
     // 20. La ilaha illallah (Abend)
     AdhkarItem(
         arabic: "لَا إِلَهَ إِلَّا اللَّهُ، وَحْدَهُ لَا شَرِيكَ لَهُ، لَهُ الْمُلْكْ، وَلَهُ الْحَمْدْ، وَهُوَ عَلَى كُلِّ شَيْءٍ قَدِيرْ",
@@ -432,7 +470,7 @@ let abendAdhkar: [AdhkarItem] = [
         english: "None has the right to be worshipped but Allah alone, Who has no partner. His is the dominion and His is the praise and He is Able to do all things.",
         count: 10,
         linkedTasbihCategory: .laIlahaIllallah,
-        quickInterval: 7.20, normalInterval: 8.86, slowInterval: 10.56),
+        quickInterval: 9.00, normalInterval: 11.08, slowInterval: 13.20),
     // 21. Astaghfirullah (Abend)
     AdhkarItem(
         arabic: "أَسْتَغْفِرُ اللَّهَ وَأَتُوبُ إِلَيْهِ",
@@ -441,7 +479,7 @@ let abendAdhkar: [AdhkarItem] = [
         english: "I seek the forgiveness of Allah and repent to Him.",
         count: 100,
         linkedTasbihCategory: .istighfar
-        , quickInterval: 1.15, normalInterval: 1.32, slowInterval: 1.64),
+        , quickInterval: 1.25, normalInterval: 1.65, slowInterval: 2.05),
     // 22. A'udhu bikalimatillahit-tammati (Abend)
     AdhkarItem(
         arabic: "أَعُوذُ بِكَلِمَاتِ اللَّهِ التَّامَّاتِ مِنْ شَرِّ مَا خَلَقَ",
@@ -449,7 +487,7 @@ let abendAdhkar: [AdhkarItem] = [
         german: "Ich suche Zuflucht bei den vollkommenen Worten Allahs vor dem Übel dessen, was Er erschaffen hat.",
         english: "I seek refuge in the Perfect Words of Allah from the evil of what He has created.",
         count: 3,
-        quickInterval: 1.94, normalInterval: 2.38, slowInterval: 2.82),
+        quickInterval: 2.43, normalInterval: 2.98, slowInterval: 3.53),
     // 23. Allahumma salli (Abend)
     AdhkarItem(
         arabic: "اللَّهُمَّ صَلِّ وَسَلِّمْ عَلَى نَبَيِّنَا مُحَمَّدٍ",
@@ -458,7 +496,7 @@ let abendAdhkar: [AdhkarItem] = [
         english: "O Allah, send blessings and peace upon our Prophet Muhammad.",
         count: 10,
         linkedTasbihCategory: .salawat
-    , quickInterval: 1.25, normalInterval: 1.40, slowInterval: 1.76)
+    , quickInterval: 1.35, normalInterval: 1.75, slowInterval: 2.20)
 ]
 
 let schlafAdhkar: [AdhkarItem] = [
@@ -468,7 +506,8 @@ let schlafAdhkar: [AdhkarItem] = [
         transliteration: "Yajma'u kaffayhi thumma yanfuthu fihima fayaqra'u fihima: Bismillahir-Rahmanir-Rahim: Qul Huwallahu Ahad... Qul a'udhu bi Rabbil-falaq... Qul a'udhu bi Rabbin-nas... thumma yamsahu bihima ma-stata'a min jasadihi, yabda'u bihima 'ala ra'sihi wa wajhihi wa ma aqbala min jasadihi.",
         german: "Er führt seine Handflächen zusammen, pustet hinein und rezitiert: Im Namen Allahs, des Allerbarmers, des Barmherzigen: Sprich: Er ist Allah, ein Einziger... Sprich: Ich nehme Zuflucht beim Herrn des Frühlichts... Sprich: Ich nehme Zuflucht beim Herrn der Menschen... Dann streicht er mit ihnen über so viel von seinem Körper, wie er kann, beginnend mit seinem Kopf, seinem Gesicht und der Vorderseite seines Körpers.",
         english: "He would join his hands together, blow into them and recite: In the Name of Allah, the Most Gracious, the Most Merciful: Say: He is Allah, (who is) One... Say: I seek refuge in the Lord of daybreak... Say: I seek refuge in the Lord of mankind... Then he would wipe as much of his body as he could with them, starting with his head, his face, and the front of his body.",
-        count: 3),
+        count: 3,
+        spokenArabicForTiming: "بِسْمِ اللَّهِ الرَّحْمَنِ الرَّحِيمِ. قُلْ هُوَ اللَّهُ أَحَدٌ، اللَّهُ الصَّمَدُ، لَمْ يَلِدْ وَلَمْ يُولَدْ، وَلَمْ يَكُن لَّهُ كُفُوًا أَحَدٌ بِسْمِ اللَّهِ الرَّحْمَنِ الرَّحِيمِ. قُلْ أَعُوذُ بِرَبِّ الْفَلَقِ، مِن شَرِّ مَا خَلَقَ، وَمِن شَرِّ غَاسِقٍ إِذَا وَقَبَ، وَمِن شَرِّ النَّفَّاثَاتِ فِي الْعُقَدِ، وَمِن شَرِّ حَاسِدٍ إِذَا حَسَدَ بِسْمِ اللَّهِ الرَّحْمَنِ الرَّحِيمِ. قُلْ أَعُوذُ بِرَبِّ النَّاسِ، مَلِكِ النَّاسِ، إِلَٰهِ النَّاسِ، مِن شَرِّ الْوَسْوَاسِ الْخَنَّاسِ، الَّذِي يُوَسْوِسُ فِي صُدُورِ النَّاسِ، مِنَ الْجِنَّةِ وَالنَّاسِ"),
     // 2. Ayat al-Kursi
     AdhkarItem(
         arabic: "اللَّهُ لاَ إِلَهَ إِلاَّ هُوَ الْحَيُّ الْقَيُّومُ لاَ تَأْخُذُهُ سِنَةٌ وَلاَ نَوْمٌ لَّهُ مَا فِي السَّمَوَاتِ وَمَا فِي الأَرْضِ مَن ذَا الَّذِي يَشْفَعُ عِنْدَهُ إِلاَّ بِإِذْنِهِ يَعْلَمُ مَا بَيْنَ أَيْدِيهِمْ وَمَا خَلْفَهُمْ وَلاَ يُحِيطُونَ بِشَيْءٍ مِّنْ عِلْمِهِ إِلاَّ بِمَا شَاء وَسِعَ كُرْسِيُّهُ السَّمَوَاتِ وَالْأَرْضَ وَلاَ يَؤُودُهُ حِفْظُهُمَا وَهُوَ الْعَلِيُّ الْعَظِيمُ",
@@ -499,7 +538,7 @@ let schlafAdhkar: [AdhkarItem] = [
         german: "O Allah, Du hast meine Seele erschaffen und Du nimmst sie zu Dir. Dir gehört ihr Tod und ihr Leben. Wenn Du sie am Leben lässt, beschütze sie, und wenn Du sie sterben lässt, vergib ihr. O Allah, ich bitte Dich um Wohlergehen.",
         english: "O Allah, You created my soul and You take it back. To You belongs its death and its life. If You keep it alive, protect it, and if You cause it to die, forgive it. O Allah, I ask You for well-being.",
         count: 1,
-        quickInterval: 9.20, normalInterval: 11.23, slowInterval: 13.20),
+        quickInterval: 11.50, normalInterval: 14.04, slowInterval: 16.50),
     // 6. Allahumma qini 'adhabaka
     AdhkarItem(
         arabic: "اللَّهُمَّ قِنِي عَذَابَكَ يَوْمَ تَبْعَثُ عِبَادَكَ",
@@ -514,7 +553,7 @@ let schlafAdhkar: [AdhkarItem] = [
         german: "In Deinem Namen, O Allah, sterbe ich und lebe ich.",
         english: "In Your Name, O Allah, I die and I live.",
         count: 1,
-        quickInterval: 2.48, normalInterval: 3.10, slowInterval: 3.68),
+        quickInterval: 3.10, normalInterval: 3.88, slowInterval: 4.60),
     // 8. Tasbih vor dem Schlafen
     AdhkarItem(
         arabic: "سُبْحَانَ اللَّهِ (ثلاثاً وثلاثين) وَالْحَمْدُ لِلَّهِ (ثلاثاً وثلاثين) وَاللَّهُ أَكْبَرُ (أربعاً وثلاثينَ)",
@@ -522,7 +561,8 @@ let schlafAdhkar: [AdhkarItem] = [
         german: "Verherrlicht sei Allah (dreiunddreißigmal), alles Lob gebührt Allah (dreiunddreißigmal) und Allah ist am größten (vierunddreißigmal).",
         english: "Glory is to Allah (thirty-three times), praise is to Allah (thirty-three times), and Allah is the Most Great (thirty-four times).",
         count: 33,
-        quickInterval: 1.92, normalInterval: 2.48, slowInterval: 3.04),
+        quickInterval: 2.40, normalInterval: 3.10, slowInterval: 3.80,
+        spokenArabicForTiming: "سُبْحَانَ اللَّهِ وَالْحَمْدُ لِلَّهِ وَاللَّهُ أَكْبَرُ"),
     // 9. Allahumma rabbi as-samawatis-sab'i
     AdhkarItem(
         arabic: "اللَّهُمَّ رَبَّ السَّمَوَاتِ السَّبْعِ وَرَبَّ الْعَرْشِ الْعَظِيمِ، رَبَّنَا وَرَبَّ كُلِّ شَيْءٍ، فَالِقَ الْحَبِّ وَالنَّوَى، وَمُنْزِلَ التَّوْرَاةِ وَالإِنْجِيلِ وَالْفُرْقَانِ، أَعُوذُ بِكَ مِنْ شَرِّ كُلِّ شَيْءٍ أَنْتَ آخِذٌ بِنَاصِيَتِهِ. اللَّهُمَّ أَنْتَ الأَوَّلُ فَلَيْسَ قَبْلَكَ شَيْءٌ، وَأَنْتَ الآخِرُ فَلَيْسَ بَعْدَكَ شَيْءٌ، وَأَنْتَ الظَّاهِرُ فَلَيْسَ فَوْقَكَ شَيْءٌ، وَأَنْتَ الْبَاطِنُ فَلَيْسَ دُونَكَ شَيْءٌ، اقْضِ عَنَّا الدَّيْنَ وَأَغْنينا مِنَ الْفَقْرِ",
@@ -563,33 +603,7 @@ let schlafAdhkar: [AdhkarItem] = [
 
 extension AdhkarItem {
     var defaultInterval: TimeInterval {
-        let text = self.arabic
-        
-        // Spezifische Optimierungen für bekannte Adhkar (um 20% beschleunigt)
-        if text.contains("سُبْحَانَ اللَّهِ وَبِحَمْدِهِ") {
-            return 1.16 // Subhanallahi wa bihamdihi
-        }
-        if text.contains("أَسْتَغْفِرُ") {
-            return 1.32 // Astaghfirullah wa atubu ilayh
-        }
-        if text.contains("صَلِّ وَسَلِّمْ") || text.contains("اللَّهُمَّ صَلِّ") {
-            return 1.40 // Allahumma salli...
-        }
-        if text.contains("لاَ إِلَهَ إِلاَّ اللَّهُ") || text.contains("لَا إِلَهَ إِلَّا اللَّهُ") {
-            return 4.40 // La ilaha illallah...
-        }
-        
-        // Dynamische Berechnung auf Buchstaben-Basis (ohne Tashkeel/Harakat), um 20% beschleunigt (0.0645s statt 0.0806s)
-        // Harakat liegen im Unicode-Bereich U+064B bis U+065F und U+0670
-        let cleanedText = text.filter { char in
-            guard let scalar = char.unicodeScalars.first else { return true }
-            let val = scalar.value
-            let isTashkeel = (val >= 0x064B && val <= 0x065F) || val == 0x0670
-            return !isTashkeel
-        }
-        
-        let letterCount = cleanedText.count
-        return max(0.96, Double(letterCount) * 0.0645)
+        uniformNormalInterval
     }
 
     func translation(for lang: String) -> String {
