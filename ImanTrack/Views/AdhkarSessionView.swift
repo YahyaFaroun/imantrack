@@ -452,6 +452,8 @@ struct AdhkarSessionView: View {
             }
             .onChange(of: scenePhase) { _, newPhase in
                 if newPhase == .background {
+                    stopAutoCount()
+                    audioPlayer.handleEnteredBackground()
                     isSessionActive = true
                     lastActiveSessionId = type.idStr
                 }
@@ -555,16 +557,7 @@ struct AdhkarSessionView: View {
     }
     
     private func autoCountInterval(for item: AdhkarItem) -> TimeInterval {
-        let normalVal = item.normalInterval ?? item.defaultInterval
-        let slowVal = item.slowInterval ?? (normalVal * 1.184)
-        let quickVal = item.quickInterval ?? (normalVal * 0.816)
-        
-        switch item.customSpeedStep {
-        case 0: return slowVal                          // Langsam
-        case 1: return normalVal                        // Normal
-        case 2: return quickVal                         // Schnell
-        default: return normalVal
-        }
+        item.effectiveAutoCountInterval()
     }
     
     private func advanceToNextItem(after item: AdhkarItem, proxy: ScrollViewProxy?, isVoice: Bool, autoStartNext: Bool? = nil) {
@@ -594,6 +587,7 @@ struct AdhkarSessionView: View {
             
             guard shouldAutoStart else { return }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                guard scenePhase == .active else { return }
                 if let proxy = proxy {
                     if isVoice && isVoiceMode {
                         toggleVoicePlayback(item: nextItem, proxy: proxy)

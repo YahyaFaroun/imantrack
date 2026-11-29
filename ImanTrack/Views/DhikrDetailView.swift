@@ -47,20 +47,26 @@ struct DhikrDetailView: View {
     @State var showStopSessionSheet = false
     @State var showManualAddAlert = false
     @State var manualAddAmount = ""
-    @State private var lastManualAddAmount = 0
+    @State private var showNoSessionToast = false
     @State private var showMaghribCountdownToast = false
     @State var showInfoSheet = false
     @State private var speedUpdateToken = 0
     @State private var lockController = TasbihLockController()
+    @State private var manualTapTracker = TasbihManualTapSessionTracker()
+    @State private var liveActivityThrottler = TasbihLiveActivityUpdateThrottler(minimumInterval: 1.0)
+    @State private var lockedBeadActiveSession: TasbihPersistedLockSession? = nil
+    @State private var activeSessionId: String? = nil
+    @State private var activeSessionStartDate: Date? = nil
     @State private var runStartDate: Date? = nil
     @State private var runStartCount: Int = 0
     @State private var runStartSessionCount: Int = 0
     @State private var runTempoPerMinute: Double = 60.0
     @State private var lockConfirmationCreditedCount: Int? = nil
-    @State private var correctionTargetDate: Date? = nil
+    @State private var lockConfirmationSessionId: String? = nil
     @State private var caughtUpCountBadge: Int? = nil
     @State private var inAppGoalCountdownText: String? = nil
     private let maxBackgroundAutoCountDuration: TimeInterval = 30 * 60 // Max. 30 Minuten Auto-Stopp bei gesperrtem Display
+    private let lockedVibrationStepInterval: Int = TasbihLockCounter.defaultLockedVibrationStepInterval // Standard: 1 (jeder Schritt vibriert gesperrt)
     @FocusState var isTextFieldFocused: Bool
     
     private var settings: UserSettings {
@@ -222,6 +228,9 @@ struct DhikrDetailView: View {
     }
     
     private var presetTasbihIntervals: TasbihIntervals? {
+        if customTasbih != nil {
+            return TasbihIntervals(langsam: 1.50, normal: 1.00, schnell: 0.75)
+        }
         guard let type = type else { return nil }
         switch type {
         case .istighfar:
@@ -320,6 +329,11 @@ struct DhikrDetailView: View {
     
     private var currentTempoPerMinute: Double {
         TasbihLockCounter.tempoPerMinute(forInterval: interval)
+    }
+
+    /// Einheitliche Tempo-Quelle für App-Zähler, In-App-Restzeit, Sperrbildschirm und Live Activity.
+    private var activeTempoPerMinute: Double {
+        (counterState == .running && runTempoPerMinute > 0) ? runTempoPerMinute : currentTempoPerMinute
     }
     
     private var tempoBinding: Binding<Double> {
@@ -537,6 +551,7 @@ struct DhikrDetailView: View {
                     if counterState == .running {
                         reanchorRunningTimer()
                     }
+                    manualTapTracker.reset()
                 }
 
                 // Freier Bereich oberhalb des Zählkreises (symmetrisch zum unteren Bereich)
@@ -560,7 +575,7 @@ struct DhikrDetailView: View {
                         .allowsHitTesting(false)
                     
                     // Numerische Fortschrittszahl und Tagesziel im Kreis
-                    VStack(spacing: 6) {
+                    VStack(spacing: 4) {
                         Text(formatNumber(getCurrentCount()))
                             .font(.system(size: 40, weight: .bold, design: .rounded))
                             .foregroundColor(.primary)
@@ -575,6 +590,20 @@ struct DhikrDetailView: View {
                                     .foregroundColor(Theme.islamicGreen)
                             }
                         }
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+
+                        if settings.tasbihAutoCount,
+                           counterState == .running,
+                           getCurrentCount() < currentGoal,
+                           let countdownLabel = inAppGoalCountdownText {
+                            Text(countdownLabel)
+                                .font(.system(size: 12.5, weight: .medium, design: .rounded))
+                                .monospacedDigit()
+                                .foregroundColor(.gray.opacity(0.68))
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.8)
+                        }
                             
                         if settings.tasbihAutoCount {
                             let iconName = counterState == .running ? "stop.fill" : "play.fill"
@@ -583,7 +612,7 @@ struct DhikrDetailView: View {
                             Image(systemName: iconName)
                                 .font(.title3)
                                 .foregroundColor(iconColor)
-                                .padding(.top, 4)
+                                .padding(.top, 2)
                         }
                     }
                     .padding(.horizontal, 20)
@@ -607,43 +636,26 @@ struct DhikrDetailView: View {
                     handleCircleTap()
                 }
 
-                // Live-Countdown bis zum Tagesziel direkt unter dem Zähler (nur bei laufendem Auto-Counter vor Zielerreichung)
-                Group {
-                    if settings.tasbihAutoCount,
-                       counterState == .running,
-                       getCurrentCount() < currentGoal,
-                       let countdownLabel = inAppGoalCountdownText {
-                        Text(countdownLabel)
-                            .font(.system(size: 14, weight: .medium, design: .rounded))
-                            .monospacedDigit()
-                            .foregroundColor(.secondary)
-                            .transition(.opacity)
-                    } else {
-                        Color.clear
-                    }
-                }
-                .frame(height: 20)
-                .padding(.top, 10)
-
                 // Freier Bereich unterhalb des Zählkreises (symmetrisch zum oberen Bereich)
                 Spacer(minLength: 8)
 
                 // Symmetrische Buttons unten mit sanften, zum Design passenden Farben
                 HStack(alignment: .center) {
-                    // Links: Korrektur-Button (Minus, sanftes Rot)
+                    // Links: Korrektur-Button (Minus, sanftes Rot – gedimmt, falls keine korrigierbare Sitzung > 1 vorliegt)
+                    let minusAvailable = canTriggerMinusButton
                     Button(action: {
                         handleMinusButtonTap()
                     }) {
                         Image(systemName: "minus")
                             .font(.title2)
                             .fontWeight(.bold)
-                            .foregroundColor(Color.red.opacity(0.85))
+                            .foregroundColor(Color.red.opacity(minusAvailable ? 0.85 : 0.32))
                             .frame(width: 58, height: 58)
-                            .background(Color.red.opacity(0.14))
+                            .background(Color.red.opacity(minusAvailable ? 0.14 : 0.06))
                             .clipShape(Circle())
                             .overlay(
                                 Circle()
-                                    .stroke(Color.red.opacity(0.25), lineWidth: 1.5)
+                                    .stroke(Color.red.opacity(minusAvailable ? 0.25 : 0.12), lineWidth: 1.5)
                             )
                     }
                     .padding(.leading, 30)
@@ -722,6 +734,22 @@ struct DhikrDetailView: View {
                 }
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }
+
+            if showNoSessionToast {
+                VStack {
+                    Spacer()
+                    Text(L10n.tr("tasbih_no_session_for_minus", lang))
+                        .font(.subheadline)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 20)
+                        .padding(.vertical, 12)
+                        .background(Color.black.opacity(0.85))
+                        .foregroundColor(.white)
+                        .cornerRadius(10)
+                        .padding(.bottom, 50)
+                }
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
             
             // Custom-Overlay für manuelles Hinzufügen (minimalistisches Pop-up)
             if showManualAddAlert {
@@ -765,8 +793,10 @@ struct DhikrDetailView: View {
                 .zIndex(10)
             }
             
-            // Custom-Overlay für Beenden & Korrektur (Prozente + Letzte Zählung entfernen + >5 Min Sperr-Bestätigung)
+            // Custom-Overlay für Beenden & Korrektur (Prozente auf letzte Sitzung + >5 Min Sperr-Bestätigung)
             if showStopSessionSheet {
+                let targetSession = currentMinusTargetSession
+                let hasAdjustableSession = (targetSession != nil)
                 ZStack {
                     Color.black.opacity(0.5)
                         .ignoresSafeArea()
@@ -788,6 +818,11 @@ struct DhikrDetailView: View {
                                     .multilineTextAlignment(.center)
                                     .fixedSize(horizontal: false, vertical: true)
                             }
+                        } else if let target = targetSession {
+                            Text(String(format: L10n.tr("tasbih_last_session_fmt", lang), formatNumber(target.remainingAmount)))
+                                .font(.system(size: 14, weight: .semibold, design: .rounded))
+                                .foregroundColor(.secondary)
+                                .multilineTextAlignment(.center)
                         }
                         
                         // Prozentuale Abzüge der laufenden Sitzung
@@ -800,17 +835,17 @@ struct DhikrDetailView: View {
                                 }) {
                                     Text("-\(pct)%")
                                         .font(.system(size: 14, weight: .bold, design: .rounded))
-                                        .foregroundColor(Color.red.opacity(sessionCount > 0 ? 0.9 : 0.4))
+                                        .foregroundColor(Color.red.opacity(hasAdjustableSession ? 0.9 : 0.4))
                                         .frame(maxWidth: .infinity)
                                         .padding(.vertical, 10)
-                                        .background(Color.red.opacity(sessionCount > 0 ? 0.12 : 0.05))
+                                        .background(Color.red.opacity(hasAdjustableSession ? 0.12 : 0.05))
                                         .cornerRadius(10)
                                         .overlay(
                                             RoundedRectangle(cornerRadius: 10)
-                                                .stroke(Color.red.opacity(sessionCount > 0 ? 0.25 : 0.1), lineWidth: 1)
+                                                .stroke(Color.red.opacity(hasAdjustableSession ? 0.25 : 0.1), lineWidth: 1)
                                         )
                                 }
-                                .disabled(sessionCount == 0)
+                                .disabled(!hasAdjustableSession)
                             }
                         }
                         
@@ -831,41 +866,14 @@ struct DhikrDetailView: View {
                                     .shadow(color: Theme.islamicGreen.opacity(0.25), radius: 4, x: 0, y: 2)
                             }
                         } else {
-                            // Button: Nur die letzte manuelle Hinzufügung entfernen (keine freie Zahleneingabe)
-                            let countToRemove = lastManualAddAmount
-                            VStack(spacing: 10) {
-                                Button(action: {
-                                    removeLastManualAdd()
-                                }) {
-                                    HStack(spacing: 6) {
-                                        Image(systemName: "trash")
-                                            .font(.system(size: 14, weight: .semibold))
-                                        Text(countToRemove > 0
-                                             ? String(format: L10n.tr("tasbih_remove_last_count", lang), "\(countToRemove)")
-                                             : L10n.tr("tasbih_no_recent_to_remove", lang))
-                                            .font(.system(size: 14, weight: .bold))
-                                            .lineLimit(1)
-                                            .minimumScaleFactor(0.8)
-                                    }
-                                    .foregroundColor(.white)
+                            Button(action: {
+                                dismissStopSessionSheet()
+                            }) {
+                                Text(L10n.tr("cancel", lang))
+                                    .font(.system(size: 14, weight: .medium))
+                                    .foregroundColor(Color.primary.opacity(0.6))
                                     .frame(maxWidth: .infinity)
-                                    .padding(.vertical, 11)
-                                    .background(Color.red.opacity(countToRemove > 0 ? 0.85 : 0.4))
-                                    .cornerRadius(12)
-                                    .shadow(color: Color.red.opacity(countToRemove > 0 ? 0.25 : 0.0), radius: 4, x: 0, y: 2)
-                                }
-                                .disabled(countToRemove == 0)
-                                
-                                // Abbrechen
-                                Button(action: {
-                                    dismissStopSessionSheet()
-                                }) {
-                                    Text(L10n.tr("cancel", lang))
-                                        .font(.system(size: 14, weight: .medium))
-                                        .foregroundColor(Color.primary.opacity(0.6))
-                                        .frame(maxWidth: .infinity)
-                                        .padding(.vertical, 6)
-                                }
+                                    .padding(.vertical, 6)
                             }
                         }
                     }
@@ -939,6 +947,7 @@ struct DhikrDetailView: View {
         }
         .onDisappear {
             updateProximityMonitoring(forceDisable: true)
+            manualTapTracker.reset()
             if scenePhase == .active {
                 if counterState == .running {
                     tickForegroundTimeBasedCounter(at: Date())
@@ -949,10 +958,14 @@ struct DhikrDetailView: View {
                 TasbihLockSessionStore.clearActiveSession()
                 counterState = .idle
                 sessionCount = 0
-                lastManualAddAmount = 0
-            } else {
+                activeSessionId = nil
+                activeSessionStartDate = nil
+            } else if lockController.state != .locked {
                 autoTimer?.invalidate()
                 autoTimer = nil
+                lockedBeadActiveSession = nil
+                liveActivityThrottler.reset()
+                TasbihBeadClickPlayer.shared.stopSession()
             }
         }
         .onChange(of: scenePhase) { _, newPhase in
@@ -961,7 +974,36 @@ struct DhikrDetailView: View {
         .onChange(of: settings.tasbihPocketModeEnabled) { _, _ in
             updateProximityMonitoring()
         }
+        .onChange(of: settings.tasbihBeadClickEnabled) { _, enabled in
+            if counterState == .running && settings.tasbihAutoCount {
+                let now = Date()
+                if enabled {
+                    let maghrib = solarManager.getMaghribDate(for: now)
+                    let stopLimit = (maghrib != nil && maghrib! > now) ? maghrib : nil
+                    configureBeadClickCadence(
+                        anchorDate: runStartDate ?? now,
+                        intervalSeconds: interval,
+                        stopAtDate: stopLimit,
+                        now: now
+                    )
+                } else {
+                    TasbihBeadClickPlayer.shared.stopSession()
+                    liveActivityThrottler.reset()
+                }
+                syncLiveActivity(
+                    at: now,
+                    countdownAnchor: runStartDate ?? now,
+                    intervalAnchorDate: runStartDate ?? now,
+                    intervalAnchorExactCount: Double(runStartCount),
+                    isNewStart: false
+                )
+            } else if !enabled {
+                TasbihBeadClickPlayer.shared.stopSession()
+                liveActivityThrottler.reset()
+            }
+        }
         .onChange(of: settings.tasbihAutoCount) { _, isAuto in
+            manualTapTracker.reset()
             if !isAuto && counterState == .running {
                 tickForegroundTimeBasedCounter(at: Date())
                 try? modelContext.save()
@@ -1012,7 +1054,7 @@ struct DhikrDetailView: View {
             showStopSessionSheet = false
         }
         lockConfirmationCreditedCount = nil
-        correctionTargetDate = nil
+        lockConfirmationSessionId = nil
     }
     
     private func handleMaghribReset() {
@@ -1021,7 +1063,11 @@ struct DhikrDetailView: View {
             counterState = .idle
         }
         sessionCount = 0
-        lastManualAddAmount = 0
+        activeSessionId = nil
+        activeSessionStartDate = nil
+        manualTapTracker.reset()
+        lockConfirmationCreditedCount = nil
+        lockConfirmationSessionId = nil
         withAnimation(.easeInOut(duration: 0.3)) {
             showResetToast = true
         }
@@ -1075,20 +1121,28 @@ struct DhikrDetailView: View {
     private func syncLiveActivity(
         at anchorDate: Date,
         countdownAnchor: Date? = nil,
+        intervalAnchorDate: Date? = nil,
+        intervalAnchorExactCount: Double? = nil,
+        countOverride: Int? = nil,
         isNewStart: Bool,
         exactProgressOverride: Double? = nil
     ) {
         guard counterState == .running && settings.tasbihAutoCount else { return }
         let maghrib = solarManager.getMaghribDate(for: anchorDate)
+        let displayedCount = countOverride ?? getCurrentCount()
         let exactCount = exactProgressOverride ?? currentExactProgressCount(at: anchorDate)
+        let isBeadClickLive = settings.tasbihBeadClickEnabled
+        let unifiedTempo = activeTempoPerMinute
         if isNewStart {
+            liveActivityThrottler.recordImmediateAnchorPush(count: displayedCount, at: anchorDate)
             TasbihLiveActivityManager.shared.startSession(
                 anchorDate: anchorDate,
                 dhikrTitle: localizedTitle,
-                currentCount: getCurrentCount(),
+                currentCount: displayedCount,
                 exactProgressCount: exactCount,
                 goalCount: currentGoal,
-                tempoPerMinute: currentTempoPerMinute,
+                tempoPerMinute: unifiedTempo,
+                isLiveCountingActive: isBeadClickLive,
                 maxBackgroundDuration: maxBackgroundAutoCountDuration,
                 maghribDate: maghrib,
                 language: effectiveLanguage
@@ -1097,11 +1151,14 @@ struct DhikrDetailView: View {
             TasbihLiveActivityManager.shared.updateSession(
                 anchorDate: anchorDate,
                 countdownAnchor: countdownAnchor ?? anchorDate,
+                intervalAnchorDate: intervalAnchorDate,
+                intervalAnchorExactCount: intervalAnchorExactCount,
                 dhikrTitle: localizedTitle,
-                currentCount: getCurrentCount(),
+                currentCount: displayedCount,
                 exactProgressCount: exactCount,
                 goalCount: currentGoal,
-                tempoPerMinute: currentTempoPerMinute,
+                tempoPerMinute: unifiedTempo,
+                isLiveCountingActive: isBeadClickLive,
                 maxBackgroundDuration: maxBackgroundAutoCountDuration,
                 maghribDate: maghrib,
                 language: effectiveLanguage
@@ -1157,16 +1214,48 @@ struct DhikrDetailView: View {
         }
     }
     
+    private var currentMinusTargetSession: TasbihSessionEntry? {
+        todayRecord.eligibleTasbihSessionForMinus(
+            targetIdentifier: currentTargetIdentifier,
+            specificSessionId: lockConfirmationSessionId
+        )
+    }
+
+    private var canTriggerMinusButton: Bool {
+        if counterState == .running {
+            let liveAdded = TasbihLockCounter.addedCount(
+                elapsedSeconds: max(0, Date().timeIntervalSince(runStartDate ?? Date())),
+                tempoPerMinute: activeTempoPerMinute
+            )
+            if sessionCount + liveAdded > 1 {
+                return true
+            }
+        }
+        return todayRecord.eligibleTasbihSessionForMinus(targetIdentifier: currentTargetIdentifier) != nil
+    }
+
     private func makeCurrentLockSessionSnapshot(at date: Date) -> TasbihPersistedLockSession {
-        TasbihPersistedLockSession(
+        let resolvedSessionId: String
+        if let existing = activeSessionId {
+            resolvedSessionId = existing
+        } else {
+            let generated = UUID().uuidString
+            activeSessionId = generated
+            activeSessionStartDate = date
+            resolvedSessionId = generated
+        }
+        let resolvedStart = activeSessionStartDate ?? date
+        return TasbihPersistedLockSession(
             targetIdentifier: currentTargetIdentifier,
             lockStartTimestamp: date.timeIntervalSince1970,
             startCount: getCurrentCount(),
             sessionBaseCount: sessionCount,
-            tempoPerMinute: currentTempoPerMinute,
+            tempoPerMinute: activeTempoPerMinute,
             dailyGoal: currentGoal,
             stopsAtDailyGoal: false,
-            trackingDateTimestamp: solarManager.currentTrackingDate.timeIntervalSince1970
+            trackingDateTimestamp: solarManager.currentTrackingDate.timeIntervalSince1970,
+            sessionId: resolvedSessionId,
+            sessionStartTimestamp: resolvedStart.timeIntervalSince1970
         )
     }
     
@@ -1185,7 +1274,7 @@ struct DhikrDetailView: View {
         let nextText = TasbihLockCounter.formattedGoalCountdownText(
             currentCount: exact,
             dailyGoal: currentGoal,
-            tempoPerMinute: currentTempoPerMinute,
+            tempoPerMinute: activeTempoPerMinute,
             language: effectiveLanguage
         )
         if inAppGoalCountdownText != nextText {
@@ -1212,33 +1301,146 @@ struct DhikrDetailView: View {
         #endif
     }
 
-    private func startTimer(preserveExistingLiveActivity: Bool = false) {
+    private func scheduleTickTimer() {
+        autoTimer?.invalidate()
+        let timer = Timer(timeInterval: 0.05, repeats: true) { _ in
+            DispatchQueue.main.async {
+                self.tickForegroundTimeBasedCounter(at: Date())
+            }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        autoTimer = timer
+    }
+
+    private func configureBeadClickCadence(
+        anchorDate: Date,
+        intervalSeconds: TimeInterval,
+        stopAtDate: Date?,
+        now: Date
+    ) {
+        TasbihBeadClickPlayer.shared.onScheduledClickPlayed = {
+            guard counterState == .running && settings.tasbihBeadClickEnabled else { return }
+            tickForegroundTimeBasedCounter(at: Date())
+        }
+        TasbihBeadClickPlayer.shared.startCadence(
+            intervalSeconds: intervalSeconds,
+            anchorDate: anchorDate,
+            stopAtDate: stopAtDate,
+            now: now
+        )
+    }
+
+    private func startLockedBeadCountingLoop(session: TasbihPersistedLockSession) {
+        guard settings.tasbihBeadClickEnabled && settings.tasbihAutoCount else {
+            BeadClickDebugLogger.log(
+                "startLockedBeadCountingLoop uebersprungen | beadClick=\(settings.tasbihBeadClickEnabled) | autoCount=\(settings.tasbihAutoCount)"
+            )
+            return
+        }
+        lockedBeadActiveSession = session
+
+        let lockStart = Date(timeIntervalSince1970: session.lockStartTimestamp)
+        if activeSessionId == nil {
+            activeSessionId = session.sessionId ?? UUID().uuidString
+        }
+        if activeSessionStartDate == nil {
+            activeSessionStartDate = session.sessionStartTimestamp.map { Date(timeIntervalSince1970: $0) } ?? lockStart
+        }
+        runStartDate = lockStart
+        runStartCount = session.startCount
+        runStartSessionCount = session.sessionBaseCount
+        runTempoPerMinute = session.tempoPerMinute
+        counterState = .running
+
+        let now = Date()
+        var earliestStop = lockStart.addingTimeInterval(maxBackgroundAutoCountDuration)
+        if let maghrib = solarManager.getMaghribDate(for: lockStart), maghrib > lockStart, maghrib < earliestStop {
+            earliestStop = maghrib
+        }
+        let lockInterval = 60.0 / max(0.1, session.tempoPerMinute)
+        BeadClickDebugLogger.log(
+            "startLockedBeadCountingLoop AKTIV | startCount=\(session.startCount) | interval=\(String(format: "%.3f", lockInterval))s | tempo=\(String(format: "%.2f", session.tempoPerMinute))/Min | stopLimit=\(BeadClickDebugLogger.timestamp(earliestStop))",
+            at: now
+        )
+        configureBeadClickCadence(
+            anchorDate: lockStart,
+            intervalSeconds: lockInterval,
+            stopAtDate: earliestStop,
+            now: now
+        )
+
+        tickForegroundTimeBasedCounter(at: now)
+        guard counterState == .running, lockedBeadActiveSession != nil else { return }
+
+        liveActivityThrottler.recordImmediateAnchorPush(count: getCurrentCount(), at: now)
+        syncLiveActivity(
+            at: now,
+            countdownAnchor: lockStart,
+            intervalAnchorDate: lockStart,
+            intervalAnchorExactCount: Double(session.startCount),
+            isNewStart: false
+        )
+        scheduleTickTimer()
+    }
+
+    private func startTimer(
+        preserveExistingLiveActivity: Bool = false,
+        continuingSessionId: String? = nil,
+        continuingSessionStart: Date? = nil
+    ) {
         autoTimer?.invalidate()
         autoTimer = nil
+        lockedBeadActiveSession = nil
         lockController.reset()
         
         let now = Date()
+        if let continuingId = continuingSessionId {
+            activeSessionId = continuingId
+            activeSessionStartDate = continuingSessionStart ?? activeSessionStartDate ?? now
+        } else {
+            activeSessionId = UUID().uuidString
+            activeSessionStartDate = now
+            sessionCount = 0
+        }
         runStartDate = now
         runStartCount = getCurrentCount()
         runStartSessionCount = sessionCount
         runTempoPerMinute = currentTempoPerMinute
+
+        BeadClickDebugLogger.log(
+            "Counter START | dhikr='\(localizedTitle)' | tasbihBeadClickEnabled=\(settings.tasbihBeadClickEnabled) | autoCount=\(settings.tasbihAutoCount) | vibrationEnabled=\(settings.tasbihVibrationEnabled) (strength=\(settings.tasbihVibrationStrength)) | count=\(runStartCount)/\(currentGoal) | interval=\(String(format: "%.3f", interval))s (\(String(format: "%.2f", runTempoPerMinute))/Min) | allSettingsCount=\(allSettings.count)",
+            at: now
+        )
+
+        if settings.tasbihBeadClickEnabled {
+            let maghrib = solarManager.getMaghribDate(for: now)
+            let stopLimit = (maghrib != nil && maghrib! > now) ? maghrib : nil
+            configureBeadClickCadence(
+                anchorDate: now,
+                intervalSeconds: interval,
+                stopAtDate: stopLimit,
+                now: now
+            )
+        } else {
+            TasbihBeadClickPlayer.shared.stopSession(reason: "beadClick disabled at start")
+        }
         
         updateInAppGoalCountdown(at: now)
-        syncLiveActivity(at: now, countdownAnchor: now, isNewStart: !preserveExistingLiveActivity)
+        liveActivityThrottler.recordImmediateAnchorPush(count: runStartCount, at: now)
+        syncLiveActivity(
+            at: now,
+            countdownAnchor: now,
+            intervalAnchorDate: now,
+            intervalAnchorExactCount: Double(runStartCount),
+            isNewStart: !preserveExistingLiveActivity
+        )
         #if os(iOS) && !SKIP
         UIApplication.shared.isIdleTimerDisabled = true
         #endif
         updateProximityMonitoring()
         
-        // Sichtbarer Timer dient nur der Anzeige-Aktualisierung und Haptik; Quelle der Zahl ist ausschließlich die Zeitformel.
-        autoTimer = Timer.scheduledTimer(
-            withTimeInterval: 0.05,
-            repeats: true
-        ) { _ in
-            DispatchQueue.main.async {
-                self.tickForegroundTimeBasedCounter(at: Date())
-            }
-        }
+        // Sichtbarer Timer dient der Anzeige-Aktualisierung und Haptik; Perlen-Klicks sind sample-genau über AVAudioTime vorgeplant.
+        scheduleTickTimer()
     }
     
     private func reanchorRunningTimer() {
@@ -1248,12 +1450,99 @@ struct DhikrDetailView: View {
         runStartCount = getCurrentCount()
         runStartSessionCount = sessionCount
         runTempoPerMinute = currentTempoPerMinute
+        if settings.tasbihBeadClickEnabled {
+            let maghrib = solarManager.getMaghribDate(for: now)
+            let stopLimit = (maghrib != nil && maghrib! > now) ? maghrib : nil
+            // Tempo- oder Varianten-Wechsel: alle vorgeplanten Klicks sofort verwerfen und ab `now` neu einplanen
+            configureBeadClickCadence(
+                anchorDate: now,
+                intervalSeconds: interval,
+                stopAtDate: stopLimit,
+                now: now
+            )
+        }
         updateInAppGoalCountdown(at: now)
-        syncLiveActivity(at: now, countdownAnchor: now, isNewStart: false)
+        liveActivityThrottler.recordImmediateAnchorPush(count: runStartCount, at: now)
+        syncLiveActivity(
+            at: now,
+            countdownAnchor: now,
+            intervalAnchorDate: now,
+            intervalAnchorExactCount: Double(runStartCount),
+            isNewStart: false
+        )
     }
     
     private func tickForegroundTimeBasedCounter(at now: Date) {
         guard counterState == .running, let anchorDate = runStartDate else { return }
+        let isLockedWithBeadClick = (lockedBeadActiveSession != nil)
+
+        // Falls wir mit aktivem Perlen-Klick bei gesperrtem Display weiterzählen, Grenzen (Maghrib & 30 Min.) sofort live prüfen
+        // und Audio-Session unmittelbar deaktivieren, sobald eine Grenze erreicht ist!
+        if let lockSession = lockedBeadActiveSession {
+            let lockStart = Date(timeIntervalSince1970: lockSession.lockStartTimestamp)
+            let prevTrackingDate = Date(timeIntervalSince1970: lockSession.trackingDateTimestamp)
+            let liveTrackingDate = solarManager.getTrackingDate(for: now)
+
+            // Grenze c (live bei Sperre): Maghrib / islamischer Tageswechsel erreicht -> sofort stoppen & Audio deaktivieren
+            if !Calendar.current.isDate(prevTrackingDate, inSameDayAs: liveTrackingDate) {
+                lockedBeadActiveSession = nil
+                lockController.reset()
+                pauseTimer() // Deaktiviert sofort AVAudioEngine + AVAudioSession!
+                solarManager.checkMaghribCountdownAndTransitions()
+                handleMaghribReset()
+                // Vergangene Tage nie ändern: kein Minus-Korrekturdialog für den Vortag öffnen.
+                return
+            }
+
+            // Grenze b (live bei Sperre): Maximal 30 Minuten gesperrt -> exakt kappen, sofort stoppen & Audio deaktivieren
+            let lockedElapsed = now.timeIntervalSince(lockStart)
+            if lockedElapsed >= maxBackgroundAutoCountDuration {
+                let cappedTarget = TasbihLockCounter.countAt(
+                    startCount: lockSession.startCount,
+                    elapsedSeconds: maxBackgroundAutoCountDuration,
+                    tempoPerMinute: lockSession.tempoPerMinute
+                )
+                let lockSessionId = lockSession.sessionId ?? activeSessionId ?? UUID().uuidString
+                let lockSessStart = lockSession.sessionStartTimestamp.map { Date(timeIntervalSince1970: $0) } ?? lockStart
+                let prevCount = getCurrentCount()
+                if cappedTarget > prevCount {
+                    todayRecord.recordTasbihSessionProgress(
+                        sessionId: lockSessionId,
+                        targetIdentifier: currentTargetIdentifier,
+                        addedDelta: cappedTarget - prevCount,
+                        fieldCountBeforeDelta: prevCount,
+                        startDate: lockSessStart,
+                        endDate: lockStart.addingTimeInterval(maxBackgroundAutoCountDuration)
+                    )
+                    setRecordCount(cappedTarget, on: todayRecord)
+                    if settings.tasbihVibrationEnabled && TasbihLockCounter.shouldTriggerLockedVibration(
+                        forCount: cappedTarget,
+                        stepInterval: lockedVibrationStepInterval
+                    ) {
+                        #if os(iOS) && !SKIP
+                        VibrationHelper.triggerCountHaptic(
+                            strength: settings.tasbihVibrationStrength,
+                            isAuto: true,
+                            forceBackgroundSystemVibrate: true
+                        )
+                        #endif
+                    }
+                    try? modelContext.save()
+                }
+                let totalCredited = max(0, cappedTarget - lockSession.startCount)
+                lockedBeadActiveSession = nil
+                lockController.reset()
+                counterState = .paused
+                pauseTimer() // Deaktiviert sofort AVAudioEngine + AVAudioSession!
+                if totalCredited > 0 {
+                    lockConfirmationCreditedCount = totalCredited
+                    lockConfirmationSessionId = lockSessionId
+                    showStopSessionSheet = true
+                }
+                return
+            }
+        }
+
         let elapsed = max(0, now.timeIntervalSince(anchorDate))
         let targetCount = TasbihLockCounter.countAt(
             startCount: runStartCount,
@@ -1262,27 +1551,63 @@ struct DhikrDetailView: View {
         )
         let previousCount = getCurrentCount()
         guard targetCount > previousCount else {
-            updateInAppGoalCountdown(at: now)
+            if !isLockedWithBeadClick {
+                updateInAppGoalCountdown(at: now)
+            }
             return
         }
         
+        let delta = targetCount - previousCount
+        let resolvedSessionId: String
+        if let existing = activeSessionId {
+            resolvedSessionId = existing
+        } else {
+            let generated = UUID().uuidString
+            activeSessionId = generated
+            activeSessionStartDate = anchorDate
+            resolvedSessionId = generated
+        }
+        todayRecord.recordTasbihSessionProgress(
+            sessionId: resolvedSessionId,
+            targetIdentifier: currentTargetIdentifier,
+            addedDelta: delta,
+            fieldCountBeforeDelta: previousCount,
+            startDate: activeSessionStartDate ?? anchorDate,
+            endDate: now
+        )
         setRecordCount(targetCount, on: todayRecord)
         sessionCount = runStartSessionCount + (targetCount - runStartCount)
-        updateInAppGoalCountdown(at: now)
+        if !isLockedWithBeadClick {
+            updateInAppGoalCountdown(at: now)
+        }
         
-        if settings.tasbihVibrationEnabled {
+        if settings.tasbihBeadClickEnabled {
+            TasbihBeadClickPlayer.shared.ensureCadenceHealthy(now: now)
+        }
+        
+        let shouldVibrateStep = !isLockedWithBeadClick || TasbihLockCounter.shouldTriggerLockedVibration(
+            forCount: targetCount,
+            stepInterval: lockedVibrationStepInterval
+        )
+        if settings.tasbihVibrationEnabled && shouldVibrateStep {
             #if os(iOS) && !SKIP
-            VibrationHelper.triggerCountHaptic(strength: settings.tasbihVibrationStrength, isAuto: true)
+            VibrationHelper.triggerCountHaptic(
+                strength: settings.tasbihVibrationStrength,
+                isAuto: true,
+                forceBackgroundSystemVibrate: isLockedWithBeadClick
+            )
             #endif
         }
         
-        triggerGreenFlash()
+        if !isLockedWithBeadClick {
+            triggerGreenFlash()
+        }
         
         let goal = currentGoal
         let justReachedGoal = (previousCount < goal && targetCount >= goal)
         if targetCount >= goal {
             AdhkarReminderManager.shared.scheduleReminders(container: modelContext.container)
-            if justReachedGoal {
+            if justReachedGoal && !isLockedWithBeadClick {
                 withAnimation {
                     showMashaAllah = true
                 }
@@ -1296,18 +1621,52 @@ struct DhikrDetailView: View {
         
         try? modelContext.save()
         
-        // Live Activity NICHT bei jedem Zähl-Tick aktualisieren (vermeidet ActivityKit-Throttling & verschobene Zeitintervalle),
-        // sondern im Vordergrund nur beim einmaligen Übergang auf "Ziel erreicht ✓".
-        if justReachedGoal && counterState == .running {
+        guard counterState == .running else { return }
+        if settings.tasbihBeadClickEnabled {
+            // Mit Perlen-Klick: große Zahl in Live Activity live aktualisieren, gebündelt auf max. 1 Update pro Sekunde
+            let segmentAnchor = anchorDate
+            let segmentBaseCount = Double(runStartCount)
+            if justReachedGoal {
+                liveActivityThrottler.recordImmediateAnchorPush(count: targetCount, at: now)
+                syncLiveActivity(
+                    at: now,
+                    countdownAnchor: segmentAnchor,
+                    intervalAnchorDate: segmentAnchor,
+                    intervalAnchorExactCount: segmentBaseCount,
+                    countOverride: targetCount,
+                    isNewStart: false
+                )
+            } else {
+                liveActivityThrottler.submit(count: targetCount, now: now) { bundledCount, sendDate in
+                    guard self.counterState == .running && self.settings.tasbihBeadClickEnabled else { return }
+                    self.syncLiveActivity(
+                        at: sendDate,
+                        countdownAnchor: segmentAnchor,
+                        intervalAnchorDate: segmentAnchor,
+                        intervalAnchorExactCount: segmentBaseCount,
+                        countOverride: bundledCount,
+                        isNewStart: false
+                    )
+                }
+            }
+        } else if justReachedGoal {
+            // Ohne Perlen-Klick: wie bisher nur beim einmaligen Übergang auf "Ziel erreicht ✓" aktualisieren
             syncLiveActivity(at: now, countdownAnchor: anchorDate, isNewStart: false)
         }
     }
     
     private func pauseTimer() {
+        BeadClickDebugLogger.log("pauseTimer aufgerufen -> stoppe Timer, Live Activity & Audio-Session")
         autoTimer?.invalidate()
         autoTimer = nil
         runStartDate = nil
+        lockedBeadActiveSession = nil
+        activeSessionId = nil
+        activeSessionStartDate = nil
+        sessionCount = 0
         inAppGoalCountdownText = nil
+        liveActivityThrottler.reset()
+        TasbihBeadClickPlayer.shared.stopSession(reason: "pauseTimer")
         TasbihLockSessionStore.clearActiveSession()
         TasbihLiveActivityManager.shared.endSession()
         updateProximityMonitoring(forceDisable: true)
@@ -1317,11 +1676,18 @@ struct DhikrDetailView: View {
     }
     
     private func handleDeviceLockSignal() {
+        BeadClickDebugLogger.log(
+            "Sperr-Signal (protectedDataWillBecomeUnavailable) empfangen | counterState=\(counterState) | lockState=\(lockController.state) | hasAutoTimer=\(autoTimer != nil) | hasLockedBeadSession=\(lockedBeadActiveSession != nil) | beadClick=\(settings.tasbihBeadClickEnabled)"
+        )
         updateProximityMonitoring(forceDisable: true)
         guard settings.tasbihAutoCount else { return }
         guard counterState == .running || lockController.state == .pausedUnclear else { return }
         
-        if autoTimer != nil {
+        if let activeBeadSession = lockedBeadActiveSession {
+            // Perlen-Klick-Schleife lief bereits nahtlos seit .background weiter -> nur Sperr-Status offiziell bestätigen (ohne Audio-Unterbrechung!)
+            lockController.confirmLocked(fallbackSession: activeBeadSession)
+            BeadClickDebugLogger.log("Sperr-Signal bestaetigt -> laufende Perlen-Klick-Schleife bleibt unterbrechungsfrei aktiv")
+        } else if autoTimer != nil {
             // Fall A: Sperr-Signal traf bereits vor handleScenePhaseChange(.background) ein -> hier einmalig fest verankern
             let now = Date()
             let segmentStart = runStartDate ?? now
@@ -1335,18 +1701,24 @@ struct DhikrDetailView: View {
             let snapshot = makeCurrentLockSessionSnapshot(at: now)
             lockController.confirmLocked(fallbackSession: snapshot)
             
-            syncLiveActivity(
-                at: now,
-                countdownAnchor: segmentStart,
-                isNewStart: false,
-                exactProgressOverride: max(Double(getCurrentCount()), exactAtLock)
-            )
+            if settings.tasbihBeadClickEnabled {
+                startLockedBeadCountingLoop(session: snapshot)
+            } else {
+                syncLiveActivity(
+                    at: now,
+                    countdownAnchor: segmentStart,
+                    isNewStart: false,
+                    exactProgressOverride: max(Double(getCurrentCount()), exactAtLock)
+                )
+            }
         } else {
-            // Fall B: handleScenePhaseChange(.background) hat Zähler, Snapshot und Live Activity bereits beim Sperren verankert,
-            // und protectedDataWillBecomeUnavailableNotification trifft erst Sekunden später beim Ausgehen des Displays ein.
-            // KEIN erneutes syncLiveActivity mit neuem Date() aufrufen, damit Countdown/Laufzeit nicht zurückspringen!
+            // Fall B (ohne Perlen-Klick): handleScenePhaseChange(.background) hat Zähler, Snapshot und Live Activity bereits verankert.
             let fallback = makeCurrentLockSessionSnapshot(at: Date())
             lockController.confirmLocked(fallbackSession: fallback)
+            if settings.tasbihBeadClickEnabled,
+               let confirmedSession = lockController.activeSession {
+                startLockedBeadCountingLoop(session: confirmedSession)
+            }
         }
     }
     
@@ -1358,15 +1730,11 @@ struct DhikrDetailView: View {
         }
         
         if let pending = TasbihLockSessionStore.consumePendingConfirmation(for: currentTargetIdentifier),
-           pending.creditedCount > 0 {
+           pending.creditedCount > 0,
+           pending.targetTrackingDateTimestamp == nil {
             counterState = .paused
             lockConfirmationCreditedCount = pending.creditedCount
-            sessionCount = pending.creditedCount
-            if let ts = pending.targetTrackingDateTimestamp {
-                correctionTargetDate = Date(timeIntervalSince1970: ts)
-            } else {
-                correctionTargetDate = nil
-            }
+            lockConfirmationSessionId = pending.sessionId
             withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) {
                 showStopSessionSheet = true
             }
@@ -1377,6 +1745,12 @@ struct DhikrDetailView: View {
         _ session: TasbihPersistedLockSession,
         explicitStopOverride: Date? = nil
     ) {
+        autoTimer?.invalidate()
+        autoTimer = nil
+        runStartDate = nil
+        lockedBeadActiveSession = nil
+        liveActivityThrottler.reset()
+
         let storedStop = TasbihLockSessionStore.consumeExplicitStopDate()
         let explicitStopDate = explicitStopOverride ?? storedStop
         TasbihLockSessionStore.clearActiveSession()
@@ -1387,6 +1761,8 @@ struct DhikrDetailView: View {
         let lockStart = Date(timeIntervalSince1970: session.lockStartTimestamp)
         let prevTrackingDate = Date(timeIntervalSince1970: session.trackingDateTimestamp)
         let didDayChange = !Calendar.current.isDate(prevTrackingDate, inSameDayAs: solarManager.currentTrackingDate)
+        let resolvedSessionId = session.sessionId ?? activeSessionId ?? UUID().uuidString
+        let resolvedSessionStart = session.sessionStartTimestamp.map { Date(timeIntervalSince1970: $0) } ?? lockStart
         
         let maghribBoundary: Date? = {
             guard didDayChange else { return nil }
@@ -1418,35 +1794,54 @@ struct DhikrDetailView: View {
         if result.crossedMaghrib {
             if result.creditedToPreviousDay > 0 {
                 let oldRecord = DailyRecord.current(in: modelContext, allRecords: allDailyRecords, date: prevTrackingDate)
-                TasbihLockSessionStore.applyCountDelta(
-                    result.creditedToPreviousDay,
-                    targetIdentifier: currentTargetIdentifier,
-                    to: oldRecord
-                )
-                try? modelContext.save()
+                let expectedOldFinal = min(max(0, session.startCount) + result.creditedToPreviousDay, 500_000)
+                let alreadyOnOld = TasbihLockSessionStore.readCount(targetIdentifier: currentTargetIdentifier, from: oldRecord)
+                let remainingDelta = max(0, expectedOldFinal - alreadyOnOld)
+                if remainingDelta > 0 {
+                    oldRecord.recordTasbihSessionProgress(
+                        sessionId: resolvedSessionId,
+                        targetIdentifier: currentTargetIdentifier,
+                        addedDelta: remainingDelta,
+                        fieldCountBeforeDelta: alreadyOnOld,
+                        startDate: resolvedSessionStart,
+                        endDate: maghribBoundary ?? now
+                    )
+                    TasbihLockSessionStore.applyCountDelta(
+                        remainingDelta,
+                        targetIdentifier: currentTargetIdentifier,
+                        to: oldRecord
+                    )
+                    try? modelContext.save()
+                }
                 showCaughtUpFeedback(result.creditedToPreviousDay)
             }
             
             handleMaghribReset()
-            
-            if result.shouldShowConfirmationDialog {
-                counterState = .paused
-                lockConfirmationCreditedCount = result.creditedToPreviousDay
-                sessionCount = result.creditedToPreviousDay
-                correctionTargetDate = prevTrackingDate
-                withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) {
-                    showStopSessionSheet = true
-                }
-            }
+            TasbihBeadClickPlayer.shared.stopSession(reason: "crossedMaghrib")
+            // Vergangene Tage nie ändern: kein Minus-Korrekturdialog für den Vortag öffnen.
             return
         }
         
         // Gleicher islamischer Tag
         if result.creditedToCurrentDay > 0 {
+            let alreadyOnCurrent = getCurrentCount()
+            let remainingDelta = max(0, result.finalCurrentDayCount - alreadyOnCurrent)
+            if remainingDelta > 0 {
+                todayRecord.recordTasbihSessionProgress(
+                    sessionId: resolvedSessionId,
+                    targetIdentifier: currentTargetIdentifier,
+                    addedDelta: remainingDelta,
+                    fieldCountBeforeDelta: alreadyOnCurrent,
+                    startDate: resolvedSessionStart,
+                    endDate: lockStart.addingTimeInterval(result.effectiveCountedSeconds)
+                )
+            }
             setRecordCount(result.finalCurrentDayCount, on: todayRecord)
             sessionCount = session.sessionBaseCount + result.creditedToCurrentDay
             try? modelContext.save()
             showCaughtUpFeedback(result.creditedToCurrentDay)
+        } else {
+            sessionCount = session.sessionBaseCount
         }
         
         if result.reachedDailyGoal {
@@ -1461,13 +1856,12 @@ struct DhikrDetailView: View {
             }
         }
         
-        // Grenze d: Sperre > 5 Minuten -> vorhandenen Korrekturdialog mit session_finish_msg zeigen
+        // Grenze d: Sperre > 5 Minuten -> vorhandenen Korrekturdialog mit session_finish_msg zeigen (wirkt nur auf diese eine Sitzung)
         if result.shouldShowConfirmationDialog {
             counterState = .paused
             pauseTimer()
             lockConfirmationCreditedCount = result.creditedToCurrentDay
-            sessionCount = result.creditedToCurrentDay
-            correctionTargetDate = nil
+            lockConfirmationSessionId = resolvedSessionId
             withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) {
                 showStopSessionSheet = true
             }
@@ -1479,45 +1873,95 @@ struct DhikrDetailView: View {
             pauseTimer()
         } else {
             counterState = .running
-            startTimer(preserveExistingLiveActivity: true)
+            startTimer(
+                preserveExistingLiveActivity: true,
+                continuingSessionId: resolvedSessionId,
+                continuingSessionStart: resolvedSessionStart
+            )
         }
     }
     
     private func handleScenePhaseChange(_ newPhase: ScenePhase) {
+        BeadClickDebugLogger.log(
+            "scenePhase -> \(newPhase) | counterState=\(counterState) | lockState=\(lockController.state) | beadClick=\(settings.tasbihBeadClickEnabled)"
+        )
         switch newPhase {
         case .background:
             updateProximityMonitoring(forceDisable: true)
             guard counterState == .running && settings.tasbihAutoCount else { return }
-            guard lockController.state != .locked, autoTimer != nil else { return }
+            guard lockController.state != .locked, lockedBeadActiveSession == nil, autoTimer != nil else { return }
             let now = Date()
             let segmentStart = runStartDate ?? now
             let exactAtBg = currentExactProgressCount(at: now)
             // Zählerstand bis zum Hintergrund-Eintritt exakt berechnen und sofort in SwiftData speichern
             tickForegroundTimeBasedCounter(at: now)
-            autoTimer?.invalidate()
-            autoTimer = nil
-            runStartDate = nil
             try? modelContext.save()
-            
-            // Live Activity einmalig beim Sperren mit den festen Anker-Zeitpunkten aktualisieren
-            syncLiveActivity(
-                at: now,
-                countdownAnchor: segmentStart,
-                isNewStart: false,
-                exactProgressOverride: max(Double(getCurrentCount()), exactAtBg)
-            )
-            
+
             let snapshot = makeCurrentLockSessionSnapshot(at: now)
-            lockController.beginBackgroundUnclear(session: snapshot) {
-                self.counterState = .paused
-                self.updateProximityMonitoring(forceDisable: true)
-                #if os(iOS) && !SKIP
-                UIApplication.shared.isIdleTimerDisabled = false
-                #endif
+
+            if settings.tasbihBeadClickEnabled {
+                // WICHTIG fuer iOS-Hintergrund-Audio: AVAudioEngine & clickNode duerfen beim Wechsel nach .background NICHT
+                // gestoppt werden, da iOS sonst das spaetere Starten nach ~10s (protectedDataWillBecomeUnavailable) mit '!pla'
+                // blockiert und auf dem Sperrbildschirm weder Klick noch Vibration noch Live-Zahl-Updates stattfinden.
+                // Daher laeuft die Perlen-Klick-Schleife nahtlos weiter; kommt innerhalb von 15s kein Sperr-Signal ("App verlassen"),
+                // wird sofort gestoppt und auf snapshot.startCount zurueckgesetzt.
+                startLockedBeadCountingLoop(session: snapshot)
+                lockController.beginBackgroundUnclear(
+                    session: snapshot,
+                    onConfirmedLocked: { confirmed in
+                        if self.lockedBeadActiveSession == nil && self.settings.tasbihBeadClickEnabled {
+                            self.startLockedBeadCountingLoop(session: confirmed)
+                        }
+                    },
+                    onConfirmedLeftApp: {
+                        // "App verlassen" (kein Sperr-Signal): auf Austritts-Stand zuruecksetzen, alle Klicks sofort verwerfen & Session beenden
+                        self.autoTimer?.invalidate()
+                        self.autoTimer = nil
+                        self.runStartDate = nil
+                        if let sid = snapshot.sessionId {
+                            self.todayRecord.rollbackTasbihSession(sessionId: sid, toCountedAmount: snapshot.sessionBaseCount)
+                        }
+                        self.setRecordCount(snapshot.startCount, on: self.todayRecord)
+                        self.sessionCount = 0
+                        self.activeSessionId = nil
+                        self.activeSessionStartDate = nil
+                        try? self.modelContext.save()
+                        self.counterState = .paused
+                        self.lockedBeadActiveSession = nil
+                        self.liveActivityThrottler.reset()
+                        TasbihBeadClickPlayer.shared.stopSession(reason: "confirmedLeftApp")
+                        self.updateProximityMonitoring(forceDisable: true)
+                        #if os(iOS) && !SKIP
+                        UIApplication.shared.isIdleTimerDisabled = false
+                        #endif
+                    }
+                )
+            } else {
+                autoTimer?.invalidate()
+                autoTimer = nil
+                runStartDate = nil
+                // Live Activity einmalig beim Sperren mit den festen Anker-Zeitpunkten aktualisieren
+                syncLiveActivity(
+                    at: now,
+                    countdownAnchor: segmentStart,
+                    isNewStart: false,
+                    exactProgressOverride: max(Double(getCurrentCount()), exactAtBg)
+                )
+                lockController.beginBackgroundUnclear(session: snapshot) {
+                    self.counterState = .paused
+                    self.lockedBeadActiveSession = nil
+                    self.liveActivityThrottler.reset()
+                    TasbihBeadClickPlayer.shared.stopSession(reason: "confirmedLeftApp (silent mode)")
+                    self.updateProximityMonitoring(forceDisable: true)
+                    #if os(iOS) && !SKIP
+                    UIApplication.shared.isIdleTimerDisabled = false
+                    #endif
+                }
             }
             
         case .active:
             let (bgState, bgSession) = lockController.consumeOnForegroundReturn()
+            BeadClickDebugLogger.log("Wiederaufnahme im Vordergrund (.active) | bgState=\(bgState) | hasBgSession=\(bgSession != nil)")
             switch bgState {
             case .locked:
                 if let session = bgSession ?? TasbihLockSessionStore.loadConfirmedLockSession() {
@@ -1527,7 +1971,14 @@ struct DhikrDetailView: View {
                     pauseTimer()
                 }
             case .pausedUnclear, .leftApp:
-                // App verlassen (oder kein Gerätecode gesetzt) -> gestoppt, Zählerstand bleibt exakt beim Verlassen
+                // App verlassen (oder Rückkehr vor Sperr-Bestätigung ohne Sperre) -> gestoppt, Zählerstand bleibt exakt beim Verlassen
+                if settings.tasbihBeadClickEnabled, let session = bgSession {
+                    if let sid = session.sessionId {
+                        todayRecord.rollbackTasbihSession(sessionId: sid, toCountedAmount: session.sessionBaseCount)
+                    }
+                    setRecordCount(session.startCount, on: todayRecord)
+                    try? modelContext.save()
+                }
                 TasbihLockSessionStore.clearActiveSession()
                 counterState = .paused
                 pauseTimer()
@@ -1549,26 +2000,42 @@ struct DhikrDetailView: View {
             pauseTimer()
         }
         lockConfirmationCreditedCount = nil
-        correctionTargetDate = nil
+        lockConfirmationSessionId = nil
+
+        guard todayRecord.eligibleTasbihSessionForMinus(targetIdentifier: currentTargetIdentifier) != nil else {
+            withAnimation(.easeInOut(duration: 0.25)) {
+                showNoSessionToast = true
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.2) {
+                withAnimation(.easeInOut(duration: 0.25)) {
+                    showNoSessionToast = false
+                }
+            }
+            return
+        }
+
         withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) {
             showStopSessionSheet = true
         }
     }
     
     private func saveSession(discountPercent: Int) {
-        guard sessionCount > 0 else { return }
-        let removeDiff: Int
-        if discountPercent == 100 {
-            removeDiff = sessionCount
-        } else {
-            removeDiff = max(1, Int(round(Double(sessionCount) * Double(discountPercent) / 100.0)))
+        guard let _ = todayRecord.applyTasbihMinusDiscount(
+            percent: discountPercent,
+            targetIdentifier: currentTargetIdentifier,
+            specificSessionId: lockConfirmationSessionId
+        ) else {
+            return
         }
-        applyCorrection(removeDiff: removeDiff)
+        try? modelContext.save()
         
         counterState = .idle
         sessionCount = 0
+        activeSessionId = nil
+        activeSessionStartDate = nil
+        manualTapTracker.reset()
         lockConfirmationCreditedCount = nil
-        correctionTargetDate = nil
+        lockConfirmationSessionId = nil
         
         withAnimation(.easeInOut(duration: 0.2)) {
             flashGreen = true
@@ -1582,53 +2049,6 @@ struct DhikrDetailView: View {
         #if os(iOS) && !SKIP
         UINotificationFeedbackGenerator().notificationOccurred(.success)
         #endif
-    }
-    
-    private func removeLastManualAdd() {
-        guard lastManualAddAmount > 0 else { return }
-        let toRemove = lastManualAddAmount
-        correctionTargetDate = nil
-        applyCorrection(removeDiff: toRemove)
-        lastManualAddAmount = 0
-        
-        dismissStopSessionSheet()
-        
-        withAnimation(.easeInOut(duration: 0.2)) {
-            flashGreen = true
-        }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
-            withAnimation(.easeInOut(duration: 0.2)) {
-                flashGreen = false
-            }
-        }
-        
-        #if os(iOS) && !SKIP
-        UINotificationFeedbackGenerator().notificationOccurred(.success)
-        #endif
-    }
-    
-    private func applyCorrection(removeDiff: Int) {
-        guard removeDiff > 0 else { return }
-        let record: DailyRecord
-        if let targetDate = correctionTargetDate {
-            record = DailyRecord.current(in: modelContext, allRecords: allDailyRecords, date: targetDate)
-        } else {
-            record = todayRecord
-        }
-        if let custom = customTasbih {
-            let current = record.getCustomTasbihCount(for: custom.id)
-            record.setCustomTasbihCount(for: custom.id, count: max(0, current - removeDiff))
-        } else if let type = type {
-            switch type {
-            case .istighfar: record.istighfarCount = max(0, record.istighfarCount - removeDiff)
-            case .salawat: record.salawatCount = max(0, record.salawatCount - removeDiff)
-            case .subhanAllah: record.subhanAllahCount = max(0, record.subhanAllahCount - removeDiff)
-            case .alhamdulillah: record.alhamdulillahCount = max(0, record.alhamdulillahCount - removeDiff)
-            case .allahuAkbar: record.allahuAkbarCount = max(0, record.allahuAkbarCount - removeDiff)
-            case .laIlahaIllallah: record.laIlahaIllallahCount = max(0, record.laIlahaIllallahCount - removeDiff)
-            }
-        }
-        try? modelContext.save()
     }
     
     private func resetCurrentCountToZero() {
@@ -1651,7 +2071,11 @@ struct DhikrDetailView: View {
             case .laIlahaIllallah: record.laIlahaIllallahCount = 0
             }
         }
+        record.clearTasbihSessions(for: currentTargetIdentifier)
         sessionCount = 0
+        activeSessionId = nil
+        activeSessionStartDate = nil
+        manualTapTracker.reset()
         try? modelContext.save()
     }
     
@@ -1692,26 +2116,30 @@ struct DhikrDetailView: View {
     }
     
     private func addManualCount(_ amount: Int) {
+        let now = Date()
         if counterState == .running {
-            tickForegroundTimeBasedCounter(at: Date())
+            tickForegroundTimeBasedCounter(at: now)
+        } else {
+            activeSessionId = nil
+            activeSessionStartDate = nil
+            sessionCount = 0
         }
+        manualTapTracker.reset()
         let safeAmount = min(max(1, amount), 5_000)
         let record = todayRecord
-        if let custom = customTasbih {
-            let current = max(0, record.getCustomTasbihCount(for: custom.id))
-            record.setCustomTasbihCount(for: custom.id, count: min(current + safeAmount, 500_000))
-        } else if let type = type {
-            switch type {
-            case .istighfar: record.istighfarCount = min(max(0, record.istighfarCount) + safeAmount, 500_000)
-            case .salawat: record.salawatCount = min(max(0, record.salawatCount) + safeAmount, 500_000)
-            case .subhanAllah: record.subhanAllahCount = min(max(0, record.subhanAllahCount) + safeAmount, 500_000)
-            case .alhamdulillah: record.alhamdulillahCount = min(max(0, record.alhamdulillahCount) + safeAmount, 500_000)
-            case .allahuAkbar: record.allahuAkbarCount = min(max(0, record.allahuAkbarCount) + safeAmount, 500_000)
-            case .laIlahaIllallah: record.laIlahaIllallahCount = min(max(0, record.laIlahaIllallahCount) + safeAmount, 500_000)
-            }
+        let previousFieldCount = getCurrentCount()
+        let updatedTotal = min(previousFieldCount + safeAmount, 500_000)
+        let actualAdded = max(0, updatedTotal - previousFieldCount)
+        if actualAdded > 0 {
+            record.appendCompletedTasbihSession(
+                targetIdentifier: currentTargetIdentifier,
+                countedAmount: actualAdded,
+                fieldCountBeforeAddition: previousFieldCount,
+                startDate: now,
+                endDate: now
+            )
+            setRecordCount(updatedTotal, on: record)
         }
-        lastManualAddAmount = safeAmount
-        sessionCount = 0
         if counterState == .running {
             reanchorRunningTimer()
         }
@@ -1720,6 +2148,7 @@ struct DhikrDetailView: View {
     }
     
     private func incrementCount(isAuto: Bool = false) {
+        let now = Date()
         let record = todayRecord
         
         if settings.tasbihVibrationEnabled {
@@ -1728,21 +2157,13 @@ struct DhikrDetailView: View {
             #endif
         }
         
-        if let custom = customTasbih {
-            let current = record.getCustomTasbihCount(for: custom.id)
-            record.setCustomTasbihCount(for: custom.id, count: current + 1)
-        } else if let type = type {
-            switch type {
-            case .istighfar: record.istighfarCount += 1
-            case .salawat: record.salawatCount += 1
-            case .subhanAllah: record.subhanAllahCount += 1
-            case .alhamdulillah: record.alhamdulillahCount += 1
-            case .allahuAkbar: record.allahuAkbarCount += 1
-            case .laIlahaIllallah: record.laIlahaIllallahCount += 1
-            }
-        }
-        
-        sessionCount += 1
+        let scopeKey = "\(currentTargetIdentifier)#\(selectedIndex)"
+        manualTapTracker.recordTap(
+            on: record,
+            targetIdentifier: currentTargetIdentifier,
+            variantScopeKey: scopeKey,
+            at: now
+        )
         
         triggerGreenFlash()
         

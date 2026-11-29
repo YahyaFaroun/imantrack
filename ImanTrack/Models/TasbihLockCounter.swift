@@ -108,15 +108,32 @@ enum TasbihLockCounter {
         return max(1, Int(ceil(rawSeconds - 1e-9)))
     }
 
-    /// Formatiert Sekunden als "mm:ss" (z. B. 836s -> "13:56", 200s -> "03:20", 5s -> "00:05").
+    /// Konstante für gesperrte Vibration (bei aktivem Perlen-Klick):
+    /// `1` = jeder Zählschritt vibriert (Standard zum Testen), `N` = nur jeder N-te Zählschritt vibriert bei gesperrtem Display.
+    nonisolated static let defaultLockedVibrationStepInterval: Int = 1
+
+    /// Prüft, ob bei einem gesperrten Zählschritt vibriert werden soll (`count % stepInterval == 0`).
+    nonisolated static func shouldTriggerLockedVibration(
+        forCount count: Int,
+        stepInterval: Int = defaultLockedVibrationStepInterval
+    ) -> Bool {
+        guard stepInterval > 0, count > 0 else { return false }
+        return count % stepInterval == 0
+    }
+
+    /// Formatiert Sekunden als "h:mm:ss" ab 1 Stunde (z. B. 3909s -> "1:05:09") bzw. "mm:ss" darunter (z. B. 836s -> "13:56").
     nonisolated static func formatCountdownMMSS(_ totalSeconds: Int) -> String {
         let clamped = max(0, totalSeconds)
-        let minutes = clamped / 60
+        let hours = clamped / 3600
+        let minutes = (clamped % 3600) / 60
         let seconds = clamped % 60
+        if hours > 0 {
+            return String(format: "%d:%02d:%02d", hours, minutes, seconds)
+        }
         return String(format: "%02d:%02d", minutes, seconds)
     }
 
-    /// Lokalisierter "Ziel in mm:ss"-Text (gleicher Schlüssel `tasbih_live_goal_in` wie in der Live Activity).
+    /// Lokalisierter "Ziel in h:mm:ss" / "Ziel in mm:ss"-Text (gleicher Schlüssel `tasbih_live_goal_in` wie in der Live Activity).
     static func formattedGoalCountdownText(
         currentCount: Double,
         dailyGoal: Int,
@@ -133,21 +150,19 @@ enum TasbihLockCounter {
         return "\(L10n.tr("tasbih_live_goal_in", language)) \(formatCountdownMMSS(remaining))"
     }
 
-    /// Lokalisierter Startwert-Text für die Live Activity, z. B. "Start: 28 / 500 · 34/Min".
+    /// Lokalisierter Startwert-Text für die Live Activity ohne Tempo-Angabe, z. B. "Start: 28 / 500".
     static func formattedStartSummaryText(
         startCount: Int,
         dailyGoal: Int,
-        tempoPerMinute: Double,
+        tempoPerMinute: Double = 0,
         language: String
     ) -> String {
         let safeCount = max(0, startCount)
         let safeGoal = max(1, dailyGoal)
-        let displayRate = max(1, Int(max(0.1, tempoPerMinute).rounded()))
         return String(
             format: L10n.tr("tasbih_live_start_fmt", language),
             TasbihLiveActivityManager.formatNumber(safeCount),
-            TasbihLiveActivityManager.formatNumber(safeGoal),
-            TasbihLiveActivityManager.formatNumber(displayRate)
+            TasbihLiveActivityManager.formatNumber(safeGoal)
         )
     }
 
@@ -276,12 +291,15 @@ struct TasbihPersistedLockSession: Codable, Equatable {
     let dailyGoal: Int
     let stopsAtDailyGoal: Bool
     let trackingDateTimestamp: TimeInterval
+    var sessionId: String? = nil
+    var sessionStartTimestamp: TimeInterval? = nil
 }
 
 struct TasbihPendingLockConfirmation: Codable, Equatable {
     let targetIdentifier: String
     let creditedCount: Int
     let targetTrackingDateTimestamp: TimeInterval?
+    var sessionId: String? = nil
 }
 
 @MainActor
@@ -395,27 +413,46 @@ enum TasbihLockSessionStore {
         )
 
         let allRecords = (try? modelContext.fetch(FetchDescriptor<DailyRecord>())) ?? []
+        let resolvedSessionId = session.sessionId ?? UUID().uuidString
+        let resolvedSessionStart = session.sessionStartTimestamp.map { Date(timeIntervalSince1970: $0) } ?? lockStart
 
         if result.crossedMaghrib {
             if result.creditedToPreviousDay > 0 {
                 let oldRecord = DailyRecord.current(in: modelContext, allRecords: allRecords, date: prevTrackingDate)
-                applyCountDelta(result.creditedToPreviousDay, targetIdentifier: session.targetIdentifier, to: oldRecord)
-                try? modelContext.save()
-            }
-            if result.shouldShowConfirmationDialog {
-                savePendingConfirmation(
-                    TasbihPendingLockConfirmation(
+                let expectedOldFinal = min(max(0, session.startCount) + result.creditedToPreviousDay, 500_000)
+                let alreadyOnOld = readCount(targetIdentifier: session.targetIdentifier, from: oldRecord)
+                let remainingDelta = max(0, expectedOldFinal - alreadyOnOld)
+                if remainingDelta > 0 {
+                    oldRecord.recordTasbihSessionProgress(
+                        sessionId: resolvedSessionId,
                         targetIdentifier: session.targetIdentifier,
-                        creditedCount: result.creditedToPreviousDay,
-                        targetTrackingDateTimestamp: prevTrackingDate.timeIntervalSince1970
+                        addedDelta: remainingDelta,
+                        fieldCountBeforeDelta: alreadyOnOld,
+                        startDate: resolvedSessionStart,
+                        endDate: maghribBoundary ?? now
                     )
-                )
+                    applyCountDelta(remainingDelta, targetIdentifier: session.targetIdentifier, to: oldRecord)
+                    try? modelContext.save()
+                }
             }
+            // Vergangene Tage nie ändern: nach Maghrib-Übergang keinen Minus-Korrekturdialog für den Vortag öffnen.
         } else {
             if result.creditedToCurrentDay > 0 {
                 let record = DailyRecord.current(in: modelContext, allRecords: allRecords, date: solarManager.currentTrackingDate)
-                applyCountDelta(result.creditedToCurrentDay, targetIdentifier: session.targetIdentifier, to: record)
-                try? modelContext.save()
+                let alreadyOnCurrent = readCount(targetIdentifier: session.targetIdentifier, from: record)
+                let remainingDelta = max(0, result.finalCurrentDayCount - alreadyOnCurrent)
+                if remainingDelta > 0 {
+                    record.recordTasbihSessionProgress(
+                        sessionId: resolvedSessionId,
+                        targetIdentifier: session.targetIdentifier,
+                        addedDelta: remainingDelta,
+                        fieldCountBeforeDelta: alreadyOnCurrent,
+                        startDate: resolvedSessionStart,
+                        endDate: lockStart.addingTimeInterval(result.effectiveCountedSeconds)
+                    )
+                    applyCountDelta(remainingDelta, targetIdentifier: session.targetIdentifier, to: record)
+                    try? modelContext.save()
+                }
             }
             if result.reachedDailyGoal {
                 AdhkarReminderManager.shared.scheduleReminders(container: modelContext.container)
@@ -425,11 +462,31 @@ enum TasbihLockSessionStore {
                     TasbihPendingLockConfirmation(
                         targetIdentifier: session.targetIdentifier,
                         creditedCount: result.creditedToCurrentDay,
-                        targetTrackingDateTimestamp: nil
+                        targetTrackingDateTimestamp: nil,
+                        sessionId: resolvedSessionId
                     )
                 )
             }
         }
+    }
+
+    static func readCount(targetIdentifier: String, from record: DailyRecord) -> Int {
+        if targetIdentifier.hasPrefix("custom_") {
+            let customId = String(targetIdentifier.dropFirst("custom_".count))
+            return max(0, record.getCustomTasbihCount(for: customId))
+        } else if targetIdentifier.hasPrefix("type_") {
+            let rawType = String(targetIdentifier.dropFirst("type_".count))
+            guard let category = TasbihCategory(rawValue: rawType) else { return 0 }
+            switch category {
+            case .istighfar: return max(0, record.istighfarCount)
+            case .salawat: return max(0, record.salawatCount)
+            case .subhanAllah: return max(0, record.subhanAllahCount)
+            case .alhamdulillah: return max(0, record.alhamdulillahCount)
+            case .allahuAkbar: return max(0, record.allahuAkbarCount)
+            case .laIlahaIllallah: return max(0, record.laIlahaIllallahCount)
+            }
+        }
+        return 0
     }
 
     static func applyCountDelta(_ delta: Int, targetIdentifier: String, to record: DailyRecord) {
@@ -485,6 +542,7 @@ final class TasbihLockController {
     /// Wird aufgerufen, wenn der Übergang in den Hintergrund beginnt: Zustand "pausiert, unklar" + beginBackgroundTask.
     func beginBackgroundUnclear(
         session: TasbihPersistedLockSession,
+        onConfirmedLocked: (@MainActor (TasbihPersistedLockSession) -> Void)? = nil,
         onConfirmedLeftApp: @escaping @MainActor () -> Void
     ) {
         // Falls protectedDataWillBecomeUnavailableNotification bereits kurz zuvor (während .inactive) eintraf:
@@ -492,6 +550,10 @@ final class TasbihLockController {
             if activeSession == nil {
                 activeSession = session
                 TasbihLockSessionStore.saveConfirmedLockSession(session)
+            }
+            BeadClickDebugLogger.log("LockController.beginBackgroundUnclear: war bereits .locked (startCount=\(session.startCount))")
+            if let confirmed = activeSession {
+                onConfirmedLocked?(confirmed)
             }
             endBackgroundTaskIfNeeded()
             return
@@ -503,10 +565,16 @@ final class TasbihLockController {
         activeSession = session
 
         #if os(iOS) && !SKIP
+        let protectedAvail = UIApplication.shared.isProtectedDataAvailable
+        BeadClickDebugLogger.log(
+            "LockController.beginBackgroundUnclear: isProtectedDataAvailable=\(protectedAvail) | grace=\(Int(lockSignalGraceInterval))s | startCount=\(session.startCount)"
+        )
         // Falls Protected Data bereits nicht mehr verfügbar ist, ist das Gerät schon gesperrt.
-        if !UIApplication.shared.isProtectedDataAvailable {
+        if !protectedAvail {
             state = .locked
             TasbihLockSessionStore.saveConfirmedLockSession(session)
+            BeadClickDebugLogger.log("LockController: sofort .locked erkannt (isProtectedDataAvailable == false)")
+            onConfirmedLocked?(session)
             return
         }
 
@@ -516,6 +584,7 @@ final class TasbihLockController {
         backgroundTaskID = UIApplication.shared.beginBackgroundTask(withName: "TasbihLockDetection") { [weak self] in
             Task { @MainActor in
                 guard let self = self else { return }
+                BeadClickDebugLogger.log("LockController: UIBackgroundTask abgelaufen (state=\(self.state))")
                 if self.state == .pausedUnclear {
                     await self.transitionToLeftApp(onConfirmedLeftApp: onConfirmedLeftApp)
                 } else {
@@ -527,8 +596,15 @@ final class TasbihLockController {
         let workItem = DispatchWorkItem { [weak self] in
             Task { @MainActor in
                 guard let self = self, self.state == .pausedUnclear else { return }
-                if !UIApplication.shared.isProtectedDataAvailable {
+                let stillProtectedAvail = UIApplication.shared.isProtectedDataAvailable
+                BeadClickDebugLogger.log(
+                    "LockController: Grace-Fenster (\(Int(self.lockSignalGraceInterval))s) geprueft -> isProtectedDataAvailable=\(stillProtectedAvail)"
+                )
+                if !stillProtectedAvail {
                     self.confirmLocked(fallbackSession: session)
+                    if let confirmed = self.activeSession {
+                        onConfirmedLocked?(confirmed)
+                    }
                 } else {
                     await self.transitionToLeftApp(onConfirmedLeftApp: onConfirmedLeftApp)
                 }
@@ -542,7 +618,7 @@ final class TasbihLockController {
         #endif
     }
 
-    /// Wird ausschließlich durch UIApplication.protectedDataWillBecomeUnavailableNotification ausgelöst.
+    /// Wird durch UIApplication.protectedDataWillBecomeUnavailableNotification ausgelöst.
     func confirmLocked(fallbackSession: TasbihPersistedLockSession?) {
         cancelUnclearTimer()
         let sessionToSave = activeSession ?? fallbackSession
@@ -551,6 +627,9 @@ final class TasbihLockController {
         if let sessionToSave {
             TasbihLockSessionStore.saveConfirmedLockSession(sessionToSave)
         }
+        BeadClickDebugLogger.log(
+            "LockController.confirmLocked -> state=.locked | startCount=\(sessionToSave?.startCount ?? -1)"
+        )
         endBackgroundTaskIfNeeded()
     }
 
@@ -559,6 +638,7 @@ final class TasbihLockController {
         cancelUnclearTimer()
         endBackgroundTaskIfNeeded()
         let current = (state: state, session: activeSession)
+        BeadClickDebugLogger.log("LockController.consumeOnForegroundReturn -> vorheriger Status=\(current.state)")
         state = .none
         activeSession = nil
         return current
@@ -576,6 +656,7 @@ final class TasbihLockController {
         state = .leftApp
         activeSession = nil
         TasbihLockSessionStore.clearActiveSession()
+        BeadClickDebugLogger.log("LockController.transitionToLeftApp -> Kein Sperr-Signal (App verlassen) -> stoppe Counter")
         onConfirmedLeftApp()
         await TasbihLiveActivityManager.shared.endSessionAsync()
         endBackgroundTaskIfNeeded()

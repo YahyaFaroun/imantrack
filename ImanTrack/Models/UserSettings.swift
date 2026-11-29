@@ -81,9 +81,10 @@ final class UserSettings {
     var adhkarVoiceEnabled: Bool = false
     var adhkarReciter: String = "iapetus"
     
-    // Tasbih vibration
+    // Tasbih vibration & bead click
     var tasbihVibrationEnabled: Bool = true
     var tasbihVibrationStrength: Int = 0 // 0 = Standard, 1 = Stark, 2 = Sehr stark
+    var tasbihBeadClickEnabled: Bool = false
     
     // Default Adhkar Playback Tempo Step (0 = Langsam, 1 = Normal, 2 = Schnell)
     var defaultAdhkarSpeedStep: Int = 1
@@ -193,6 +194,7 @@ final class UserSettings {
         
         tasbihVibrationEnabled = other.tasbihVibrationEnabled
         tasbihVibrationStrength = other.tasbihVibrationStrength
+        tasbihBeadClickEnabled = other.tasbihBeadClickEnabled
         defaultAdhkarSpeedStep = other.defaultAdhkarSpeedStep
         useTajweedHarakat = other.useTajweedHarakat
         
@@ -272,6 +274,7 @@ final class UserSettings {
         applyIfChanged(\.adhkarReciter)
         applyIfChanged(\.tasbihVibrationEnabled)
         applyIfChanged(\.tasbihVibrationStrength)
+        applyIfChanged(\.tasbihBeadClickEnabled)
         applyIfChanged(\.defaultAdhkarSpeedStep)
         applyIfChanged(\.useTajweedHarakat)
         applyIfChanged(\.calculationMethodRaw)
@@ -543,13 +546,40 @@ enum SalawatForm: String, CaseIterable, Codable {
 
 #if os(iOS) && !SKIP
 import UIKit
+import AudioToolbox
 
 enum VibrationHelper {
     /// Löst das haptische Feedback entsprechend der gewählten Stärke aus:
-    /// - 0 (Standard): Bisheriges Verhalten (Manuell = .medium, Auto = .light)
-    /// - 1 (Stark): Kräftigerer Impuls (Manuell = .heavy, Auto = .medium)
-    /// - 2 (Sehr stark): Maximaler Doppel-Impuls (.heavy + .rigid) für spürbar stärkere Vibration
-    static func triggerCountHaptic(strength: Int, isAuto: Bool = false) {
+    /// - Im aktiven Vordergrund: `UIImpactFeedbackGenerator` (Taptic Engine, Stufen 0–2).
+    /// - Bei gesperrtem Display / im Hintergrund (`UIApplication.shared.applicationState != .active`):
+    ///   Da UIKit `UIImpactFeedbackGenerator` im Hintergrund verwirft, wird `AudioServicesPlaySystemSound(kSystemSoundID_Vibrate)` genutzt.
+    /// Gibt `true` zurück, wenn der Hintergrund-/Sperr-Vibrationspfad (`kSystemSoundID_Vibrate`) verwendet wurde.
+    @discardableResult
+    static func triggerCountHaptic(
+        strength: Int,
+        isAuto: Bool = false,
+        forceBackgroundSystemVibrate: Bool = false
+    ) -> Bool {
+        let appState = UIApplication.shared.applicationState
+        let appStateLabel: String = {
+            switch appState {
+            case .active: return "active"
+            case .inactive: return "inactive"
+            case .background: return "background"
+            @unknown default: return "unknown"
+            }
+        }()
+        let useSystemVibrate = forceBackgroundSystemVibrate || (appState != .active)
+        if useSystemVibrate {
+            BeadClickDebugLogger.log(
+                "Vibration -> AudioServicesPlaySystemSound(kSystemSoundID_Vibrate) | appState=\(appStateLabel) | forceBg=\(forceBackgroundSystemVibrate) | strength=\(strength)"
+            )
+            AudioServicesPlaySystemSound(kSystemSoundID_Vibrate)
+            return true
+        }
+        BeadClickDebugLogger.log(
+            "Vibration -> UIImpactFeedbackGenerator | appState=\(appStateLabel) | strength=\(strength) | isAuto=\(isAuto)"
+        )
         switch strength {
         case 1:
             let style: UIImpactFeedbackGenerator.FeedbackStyle = isAuto ? .medium : .heavy
@@ -575,6 +605,7 @@ enum VibrationHelper {
             gen.prepare()
             gen.impactOccurred()
         }
+        return false
     }
 }
 #endif

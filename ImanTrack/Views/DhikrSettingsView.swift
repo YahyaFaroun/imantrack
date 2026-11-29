@@ -168,7 +168,14 @@ struct DhikrSettingsView: View {
                         Text(L10n.tr("tempo_fast", language)).tag(2)
                     }
                     .pickerStyle(.segmented)
-                    .onChange(of: defaultAdhkarSpeedStep) { _, _ in saveSettings() }
+                    .onChange(of: defaultAdhkarSpeedStep) { _, _ in
+                        if hasLoadedInitialSettings {
+                            for key in UserDefaults.standard.dictionaryRepresentation().keys where key.hasPrefix("adhkar_") && key.hasSuffix("_speed") {
+                                UserDefaults.standard.removeObject(forKey: key)
+                            }
+                        }
+                        saveSettings()
+                    }
                 }
             }
         }
