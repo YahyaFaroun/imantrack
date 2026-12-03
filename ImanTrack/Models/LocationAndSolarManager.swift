@@ -323,10 +323,10 @@ class LocationAndSolarManager: NSObject, ObservableObject, @preconcurrency CLLoc
         }
     }
     
-    func calculateIsNightTime(now: Date = Date()) -> Bool {
+    func calculateIsNightTime(now: Date = Date(), calendar: Calendar = .current) -> Bool {
         guard hasLocationPermission else { return false }
-        guard let fajrToday = getFajrDate(for: now),
-              let maghribToday = getMaghribDate(for: now) else {
+        guard let fajrToday = getFajrDate(for: now, calendar: calendar),
+              let maghribToday = getMaghribDate(for: now, calendar: calendar) else {
             return false
         }
         return now >= maghribToday || now < fajrToday
@@ -399,48 +399,47 @@ class LocationAndSolarManager: NSObject, ObservableObject, @preconcurrency CLLoc
     }
     
     // Bestimmt das Datum für das Tracking basierend auf der übergebenen Zeit
-    // Bestimmt das Datum für das Tracking basierend auf der übergebenen Zeit
-    nonisolated func getTrackingDate(for date: Date) -> Date {
+    nonisolated func getTrackingDate(for date: Date, calendar: Calendar = .current) -> Date {
         let cachedLat = UserDefaults.standard.double(forKey: "last_latitude")
         let cachedLon = UserDefaults.standard.double(forKey: "last_longitude")
         let loc = (cachedLat != 0.0 && cachedLon != 0.0) ? CLLocation(latitude: cachedLat, longitude: cachedLon) : nil
-        return LocationAndSolarManager.getTrackingDateStatic(for: date, location: loc)
+        return LocationAndSolarManager.getTrackingDateStatic(for: date, location: loc, calendar: calendar)
     }
     
     // Berechnet die genaue Sonnenuntergangszeit für ein Datum und Koordinaten (NOAA-Equation)
-    func calculateSunsetDate(for date: Date, latitude: Double, longitude: Double) -> Date? {
-        return LocationAndSolarManager.calculateSunsetDateStatic(for: date, latitude: latitude, longitude: longitude)
+    func calculateSunsetDate(for date: Date, latitude: Double, longitude: Double, calendar: Calendar = .current) -> Date? {
+        return LocationAndSolarManager.calculateSunsetDateStatic(for: date, latitude: latitude, longitude: longitude, calendar: calendar)
     }
     
     // Berechnet die Fajr-Zeit für ein Datum
-    nonisolated func getFajrDate(for date: Date, method: CalculationMethod? = nil) -> Date? {
+    nonisolated func getFajrDate(for date: Date, method: CalculationMethod? = nil, calendar: Calendar = .current) -> Date? {
         let cachedLat = UserDefaults.standard.double(forKey: "last_latitude")
         let cachedLon = UserDefaults.standard.double(forKey: "last_longitude")
         let lat = (cachedLat != 0.0) ? cachedLat : 51.2217
         let lon = (cachedLon != 0.0) ? cachedLon : 6.7762
         let calcMethod = method ?? LocationAndSolarManager.getSelectedCalculationMethod()
-        guard let base = LocationAndSolarManager.calculateFajrDateStatic(for: date, latitude: lat, longitude: lon, method: calcMethod) else { return nil }
+        guard let base = LocationAndSolarManager.calculateFajrDateStatic(for: date, latitude: lat, longitude: lon, method: calcMethod, calendar: calendar) else { return nil }
         let offset = LocationAndSolarManager.getPrayerOffset(for: "fajr")
         return base.addingTimeInterval(Double(offset) * 60.0)
     }
     
     // Berechnet die Sonnenaufgangszeit (Sunrise) für ein Datum
-    nonisolated func getSunriseDate(for date: Date) -> Date? {
+    nonisolated func getSunriseDate(for date: Date, calendar: Calendar = .current) -> Date? {
         let cachedLat = UserDefaults.standard.double(forKey: "last_latitude")
         let cachedLon = UserDefaults.standard.double(forKey: "last_longitude")
         let lat = (cachedLat != 0.0) ? cachedLat : 51.2217
         let lon = (cachedLon != 0.0) ? cachedLon : 6.7762
-        return LocationAndSolarManager.calculateSunriseDateStatic(for: date, latitude: lat, longitude: lon)
+        return LocationAndSolarManager.calculateSunriseDateStatic(for: date, latitude: lat, longitude: lon, calendar: calendar)
     }
     
     // Berechnet die Dhuhr-Zeit (Solar Noon) für ein Datum
-    nonisolated func getDhuhrDate(for date: Date) -> Date? {
+    nonisolated func getDhuhrDate(for date: Date, calendar: Calendar = .current) -> Date? {
         let cachedLat = UserDefaults.standard.double(forKey: "last_latitude")
         let cachedLon = UserDefaults.standard.double(forKey: "last_longitude")
         let lat = (cachedLat != 0.0) ? cachedLat : 51.2217
         let lon = (cachedLon != 0.0) ? cachedLon : 6.7762
-        if let sunrise = LocationAndSolarManager.calculateSunriseDateStatic(for: date, latitude: lat, longitude: lon),
-           let sunset = LocationAndSolarManager.calculateSunsetDateStatic(for: date, latitude: lat, longitude: lon) {
+        if let sunrise = LocationAndSolarManager.calculateSunriseDateStatic(for: date, latitude: lat, longitude: lon, calendar: calendar),
+           let sunset = LocationAndSolarManager.calculateSunsetDateStatic(for: date, latitude: lat, longitude: lon, calendar: calendar) {
             let mid = (sunrise.timeIntervalSince1970 + sunset.timeIntervalSince1970) / 2.0
             let base = Date(timeIntervalSince1970: mid)
             let offset = LocationAndSolarManager.getPrayerOffset(for: "dhuhr")
@@ -450,36 +449,36 @@ class LocationAndSolarManager: NSObject, ObservableObject, @preconcurrency CLLoc
     }
     
     // Berechnet die Asr-Zeit für ein Datum (Nachmittagsgebet)
-    nonisolated func getAsrDate(for date: Date, school: String? = nil) -> Date? {
+    nonisolated func getAsrDate(for date: Date, school: String? = nil, calendar: Calendar = .current) -> Date? {
         let cachedLat = UserDefaults.standard.double(forKey: "last_latitude")
         let cachedLon = UserDefaults.standard.double(forKey: "last_longitude")
         let lat = (cachedLat != 0.0) ? cachedLat : 51.2217
         let lon = (cachedLon != 0.0) ? cachedLon : 6.7762
         let asrSchool = school ?? LocationAndSolarManager.getSelectedAsrSchool()
-        guard let base = LocationAndSolarManager.calculateAsrDateStatic(for: date, latitude: lat, longitude: lon, school: asrSchool) else { return nil }
+        guard let base = LocationAndSolarManager.calculateAsrDateStatic(for: date, latitude: lat, longitude: lon, school: asrSchool, calendar: calendar) else { return nil }
         let offset = LocationAndSolarManager.getPrayerOffset(for: "asr")
         return base.addingTimeInterval(Double(offset) * 60.0)
     }
 
     // Berechnet die Maghrib-Zeit (Sonnenuntergang) für ein Datum
-    nonisolated func getMaghribDate(for date: Date) -> Date? {
+    nonisolated func getMaghribDate(for date: Date, calendar: Calendar = .current) -> Date? {
         let cachedLat = UserDefaults.standard.double(forKey: "last_latitude")
         let cachedLon = UserDefaults.standard.double(forKey: "last_longitude")
         let lat = (cachedLat != 0.0) ? cachedLat : 51.2217
         let lon = (cachedLon != 0.0) ? cachedLon : 6.7762
-        guard let base = LocationAndSolarManager.calculateSunsetDateStatic(for: date, latitude: lat, longitude: lon) else { return nil }
+        guard let base = LocationAndSolarManager.calculateSunsetDateStatic(for: date, latitude: lat, longitude: lon, calendar: calendar) else { return nil }
         let offset = LocationAndSolarManager.getPrayerOffset(for: "maghrib")
         return base.addingTimeInterval(Double(offset) * 60.0)
     }
     
     // Berechnet die Isha-Zeit für ein Datum
-    nonisolated func getIshaDate(for date: Date, method: CalculationMethod? = nil) -> Date? {
+    nonisolated func getIshaDate(for date: Date, method: CalculationMethod? = nil, calendar: Calendar = .current) -> Date? {
         let cachedLat = UserDefaults.standard.double(forKey: "last_latitude")
         let cachedLon = UserDefaults.standard.double(forKey: "last_longitude")
         let lat = (cachedLat != 0.0) ? cachedLat : 51.2217
         let lon = (cachedLon != 0.0) ? cachedLon : 6.7762
         let calcMethod = method ?? LocationAndSolarManager.getSelectedCalculationMethod()
-        guard let base = LocationAndSolarManager.calculateIshaDateStatic(for: date, latitude: lat, longitude: lon, method: calcMethod) else { return nil }
+        guard let base = LocationAndSolarManager.calculateIshaDateStatic(for: date, latitude: lat, longitude: lon, method: calcMethod, calendar: calendar) else { return nil }
         let offset = LocationAndSolarManager.getPrayerOffset(for: "isha")
         return base.addingTimeInterval(Double(offset) * 60.0)
     }
@@ -502,14 +501,13 @@ class LocationAndSolarManager: NSObject, ObservableObject, @preconcurrency CLLoc
     }
     
     // Statische Hilfsmethoden für zeitzonen- und sonnenuntergangsgetreue Berechnung ohne Instanzreferenz
-    nonisolated static func getTrackingDateStatic(for date: Date, location: CLLocation?) -> Date {
-        let calendar = Calendar.current
+    nonisolated static func getTrackingDateStatic(for date: Date, location: CLLocation?, calendar: Calendar = .current) -> Date {
         let loc = location ?? CLLocation(latitude: 51.2217, longitude: 6.7762) // Standard Düsseldorf Fallback
         let lat = loc.coordinate.latitude
         let lon = loc.coordinate.longitude
         let offset = getPrayerOffset(for: "maghrib")
         
-        guard let sunsetDate = calculateSunsetDateStatic(for: date, latitude: lat, longitude: lon) else {
+        guard let sunsetDate = calculateSunsetDateStatic(for: date, latitude: lat, longitude: lon, calendar: calendar) else {
             var components = calendar.dateComponents([.year, .month, .day], from: date)
             components.hour = 18
             components.minute = 30
@@ -635,8 +633,27 @@ public enum CalculationMethod: String, CaseIterable, Codable, Sendable {
 }
 
 extension LocationAndSolarManager {
-    nonisolated static func calculateSunsetDateStatic(for date: Date, latitude: Double, longitude: Double) -> Date? {
-        let components = Calendar.current.dateComponents([.year, .month, .day], from: date)
+    private nonisolated static func localSolarTransitHours(rightAscensionHours RA: Double, approximateTime t: Double) -> Double {
+        var transit = RA - (0.06571 * t) - 6.622
+        transit = transit.truncatingRemainder(dividingBy: 24.0)
+        if transit < 0 { transit += 24.0 }
+        return transit
+    }
+    
+    private nonisolated static func previousLocalDayNoon(from components: DateComponents, calendar: Calendar) -> Date? {
+        var noonComponents = DateComponents()
+        noonComponents.year = components.year
+        noonComponents.month = components.month
+        noonComponents.day = components.day
+        noonComponents.hour = 12
+        noonComponents.minute = 0
+        noonComponents.second = 0
+        guard let localNoon = calendar.date(from: noonComponents) else { return nil }
+        return calendar.date(byAdding: .day, value: -1, to: localNoon)
+    }
+
+    nonisolated static func calculateSunsetDateStatic(for date: Date, latitude: Double, longitude: Double, calendar: Calendar = .current) -> Date? {
+        let components = calendar.dateComponents([.year, .month, .day], from: date)
         var gmtCalendar = Calendar(identifier: .gregorian)
         gmtCalendar.timeZone = TimeZone(secondsFromGMT: 0)!
         guard let startOfTodayUTC = gmtCalendar.date(from: components) else { return nil }
@@ -668,23 +685,13 @@ extension LocationAndSolarManager {
         
         let H = acos(cosH) * 180.0 / .pi
         let Hhour = H / 15.0
-        var T = Hhour + RA - (0.06571 * t) - 6.622
-        T = T.truncatingRemainder(dividingBy: 24.0)
-        if T < 0 { T += 24.0 }
-        
-        var UT = T - lngHour
-        if UT < 0 { UT += 24.0 }
-        UT = UT.truncatingRemainder(dividingBy: 24.0)
-        
-        var sunsetDate = startOfTodayUTC.addingTimeInterval(UT * 3600.0)
-        if T > 18.0 && UT < 6.0 {
-            sunsetDate = sunsetDate.addingTimeInterval(86400.0)
-        }
-        return sunsetDate
+        let T = localSolarTransitHours(rightAscensionHours: RA, approximateTime: t) + Hhour
+        let UT = T - lngHour
+        return startOfTodayUTC.addingTimeInterval(UT * 3600.0)
     }
     
-    nonisolated static func calculateSunriseDateStatic(for date: Date, latitude: Double, longitude: Double) -> Date? {
-        let components = Calendar.current.dateComponents([.year, .month, .day], from: date)
+    nonisolated static func calculateSunriseDateStatic(for date: Date, latitude: Double, longitude: Double, calendar: Calendar = .current) -> Date? {
+        let components = calendar.dateComponents([.year, .month, .day], from: date)
         var gmtCalendar = Calendar(identifier: .gregorian)
         gmtCalendar.timeZone = TimeZone(secondsFromGMT: 0)!
         guard let startOfTodayUTC = gmtCalendar.date(from: components) else { return nil }
@@ -716,16 +723,13 @@ extension LocationAndSolarManager {
         
         let H = acos(cosH) * 180.0 / .pi
         let Hhour = H / 15.0
-        let T = RA - Hhour - (0.06571 * t) - 6.622
-        var UT = T - lngHour
-        UT = UT.truncatingRemainder(dividingBy: 24.0)
-        if UT < 0 { UT += 24.0 }
-        
+        let T = localSolarTransitHours(rightAscensionHours: RA, approximateTime: t) - Hhour
+        let UT = T - lngHour
         return startOfTodayUTC.addingTimeInterval(UT * 3600.0)
     }
     
-    nonisolated static func calculateIshaDateStatic(for date: Date, latitude: Double, longitude: Double, method: CalculationMethod = getSelectedCalculationMethod()) -> Date? {
-        guard let maghrib = calculateSunsetDateStatic(for: date, latitude: latitude, longitude: longitude) else { return nil }
+    nonisolated static func calculateIshaDateStatic(for date: Date, latitude: Double, longitude: Double, method: CalculationMethod = getSelectedCalculationMethod(), calendar: Calendar = .current) -> Date? {
+        guard let maghrib = calculateSunsetDateStatic(for: date, latitude: latitude, longitude: longitude, calendar: calendar) else { return nil }
         
         if let minutes = method.ishaIntervalMinutes {
             return maghrib.addingTimeInterval(minutes * 60.0)
@@ -733,7 +737,7 @@ extension LocationAndSolarManager {
         
         guard let angle = method.ishaAngle else { return maghrib.addingTimeInterval(90.0 * 60.0) }
         
-        let components = Calendar.current.dateComponents([.year, .month, .day], from: date)
+        let components = calendar.dateComponents([.year, .month, .day], from: date)
         var gmtCalendar = Calendar(identifier: .gregorian)
         gmtCalendar.timeZone = TimeZone(secondsFromGMT: 0)!
         guard let startOfTodayUTC = gmtCalendar.date(from: components) else { return nil }
@@ -764,18 +768,15 @@ extension LocationAndSolarManager {
         if cosH >= -1.0 && cosH <= 1.0 {
             let H = acos(cosH) * 180.0 / .pi
             let Hhour = H / 15.0
-            let T = Hhour + RA - (0.06571 * t) - 6.622
-            var UT = T - lngHour
-            UT = UT.truncatingRemainder(dividingBy: 24.0)
-            if UT < 0 { UT += 24.0 }
-            
+            let T = localSolarTransitHours(rightAscensionHours: RA, approximateTime: t) + Hhour
+            let UT = T - lngHour
             let tempIsha = startOfTodayUTC.addingTimeInterval(UT * 3600.0)
             
             // High-latitude check (30% night limit)
             if abs(latitude) > 50.0,
-               let yesterday = gmtCalendar.date(byAdding: .day, value: -1, to: startOfTodayUTC),
-               let yesterdaySunset = calculateSunsetDateStatic(for: yesterday, latitude: latitude, longitude: longitude),
-               let todaySunrise = calculateSunriseDateStatic(for: date, latitude: latitude, longitude: longitude) {
+               let yesterday = previousLocalDayNoon(from: components, calendar: calendar),
+               let yesterdaySunset = calculateSunsetDateStatic(for: yesterday, latitude: latitude, longitude: longitude, calendar: calendar),
+               let todaySunrise = calculateSunriseDateStatic(for: date, latitude: latitude, longitude: longitude, calendar: calendar) {
                 let nightDuration = todaySunrise.timeIntervalSince(yesterdaySunset)
                 let maxIsha = maghrib.addingTimeInterval(nightDuration * 0.3)
                 if tempIsha > maxIsha {
@@ -788,15 +789,15 @@ extension LocationAndSolarManager {
         return maghrib.addingTimeInterval(90.0 * 60.0)
     }
     
-    nonisolated static func calculateFajrDateStatic(for date: Date, latitude: Double, longitude: Double, method: CalculationMethod = getSelectedCalculationMethod()) -> Date? {
-        let components = Calendar.current.dateComponents([.year, .month, .day], from: date)
+    nonisolated static func calculateFajrDateStatic(for date: Date, latitude: Double, longitude: Double, method: CalculationMethod = getSelectedCalculationMethod(), calendar: Calendar = .current) -> Date? {
+        let components = calendar.dateComponents([.year, .month, .day], from: date)
         var gmtCalendar = Calendar(identifier: .gregorian)
         gmtCalendar.timeZone = TimeZone(secondsFromGMT: 0)!
         guard let startOfTodayUTC = gmtCalendar.date(from: components) else { return nil }
         
-        guard let yesterday = gmtCalendar.date(byAdding: .day, value: -1, to: startOfTodayUTC),
-              let yesterdaySunset = calculateSunsetDateStatic(for: yesterday, latitude: latitude, longitude: longitude),
-              let todaySunrise = calculateSunriseDateStatic(for: date, latitude: latitude, longitude: longitude) else {
+        guard let yesterday = previousLocalDayNoon(from: components, calendar: calendar),
+              let yesterdaySunset = calculateSunsetDateStatic(for: yesterday, latitude: latitude, longitude: longitude, calendar: calendar),
+              let todaySunrise = calculateSunriseDateStatic(for: date, latitude: latitude, longitude: longitude, calendar: calendar) else {
             return nil
         }
         
@@ -833,11 +834,8 @@ extension LocationAndSolarManager {
         if cosH >= -1.0 && cosH <= 1.0 {
             let H = acos(cosH) * 180.0 / .pi
             let Hhour = H / 15.0
-            let T = RA - Hhour - (0.06571 * t) - 6.622
-            var UT = T - lngHour
-            UT = UT.truncatingRemainder(dividingBy: 24.0)
-            if UT < 0 { UT += 24.0 }
-            
+            let T = localSolarTransitHours(rightAscensionHours: RA, approximateTime: t) - Hhour
+            let UT = T - lngHour
             let tempFajr = startOfTodayUTC.addingTimeInterval(UT * 3600.0)
             if tempFajr >= twilightLimit {
                 calculatedFajr = tempFajr
@@ -851,15 +849,15 @@ extension LocationAndSolarManager {
         }
     }
 
-    nonisolated static func calculateAsrDateStatic(for date: Date, latitude: Double, longitude: Double, school: String = getSelectedAsrSchool()) -> Date? {
-        guard let sunrise = calculateSunriseDateStatic(for: date, latitude: latitude, longitude: longitude),
-              let sunset = calculateSunsetDateStatic(for: date, latitude: latitude, longitude: longitude) else {
+    nonisolated static func calculateAsrDateStatic(for date: Date, latitude: Double, longitude: Double, school: String = getSelectedAsrSchool(), calendar: Calendar = .current) -> Date? {
+        guard let sunrise = calculateSunriseDateStatic(for: date, latitude: latitude, longitude: longitude, calendar: calendar),
+              let sunset = calculateSunsetDateStatic(for: date, latitude: latitude, longitude: longitude, calendar: calendar) else {
             return nil
         }
         let dhuhrTime = (sunrise.timeIntervalSince1970 + sunset.timeIntervalSince1970) / 2.0
         let dhuhrDate = Date(timeIntervalSince1970: dhuhrTime)
         
-        let components = Calendar.current.dateComponents([.year, .month, .day], from: date)
+        let components = calendar.dateComponents([.year, .month, .day], from: date)
         var gmtCalendar = Calendar(identifier: .gregorian)
         gmtCalendar.timeZone = TimeZone(secondsFromGMT: 0)!
         guard let startOfTodayUTC = gmtCalendar.date(from: components) else { return nil }
